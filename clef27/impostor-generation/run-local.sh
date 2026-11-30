@@ -30,11 +30,11 @@ if ! command -v impostors-method >/dev/null; then
     exit 1
 fi
 
-echo "== 1) Impostors Method with $GENERATOR"
+echo "(1) Impostors Method with $GENERATOR"
 impostors-method run --generator "$GENERATOR" --input "$DATASET/pairs.jsonl" \
     --output-directory "$OUTPUT/run" --jobs 0
 
-echo "== 2) Evaluation"
+echo -e "\n(2) Evaluation"
 impostors-method evaluate --truth "$DATASET/truth.jsonl" --run "$OUTPUT/run" \
     --output-directory "$OUTPUT/evaluation" --jobs 0
 
