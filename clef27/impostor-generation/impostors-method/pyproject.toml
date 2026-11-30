@@ -7,7 +7,8 @@ name = "pan27-impostors-method"
 version = "0.2.0"
 description = "Reference Impostors Method and evaluator for the PAN'27 Impostor Generation task."
 authors = [{ name = "Klara M. Gutekunst", email = "klara.gutekunst@uni-kassel.de" }]
-license = "Apache-2.0"
+license = "MIT"
+license-files = ["LICENSE"]
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
