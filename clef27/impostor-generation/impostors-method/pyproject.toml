@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pan27-impostors-method"
+version = "0.2.0"
+description = "Reference Impostors Method and evaluator for the PAN'27 Impostor Generation task."
+authors = [{ name = "Klara M. Gutekunst", email = "klara.gutekunst@uni-kassel.de" }]
+license = "Apache-2.0"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "click>=8.1",
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "scikit-learn>=1.3",
+]
+
+[project.urls]
+repository = "https://github.com/pan-webis-de/pan-code/tree/master/clef27/impostor-generation"
+homepage = "https://pan.webis.de/clef27/pan27-web/impostor-generation.html"
+
+[project.scripts]
+impostors-method = "pan27_impostors.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["pan27_impostors*"]
