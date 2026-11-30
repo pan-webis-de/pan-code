@@ -12,8 +12,8 @@ bound, and the smallest working example of a submission.
    implement `generate(text, n, text_id=None)` (return `n` impostor documents) and, if you need in-domain
    material, `fit(collection)` (all texts of the dataset, called once before generation).
 3. Add your dependencies to `requirements.txt`. The `Dockerfile` builds on the base image
-   `ghcr.io/pan-webis-de/pan27-impostors-method`, which contains the Impostors Method (it runs in your container
-   and calls your generator) and the spot-check data at `/spot-check-dataset`. For a GPU image, see
+   `ghcr.io/pan-webis-de/pan27-impostors-method:<version>`, which contains the Impostors Method (it runs in your
+   container and calls your generator) and the spot-check data at `/spot-check-dataset`. For a GPU image, see
    `../baseline-llm-paraphrase/Dockerfile`.
 
 Rules: impostors must not be (near-)copies of the pair's texts (they are dropped, see
@@ -39,8 +39,8 @@ Three options, from quickest to closest to TIRA:
 3. **Docker**, exactly as TIRA runs it (no network). From `clef27/impostor-generation/`:
 
    ```
-   # once: the base image (until it is published on ghcr.io)
-   docker build -t ghcr.io/pan-webis-de/pan27-impostors-method -f impostors-method/Dockerfile .
+   # only if the base image is not on ghcr.io yet (otherwise Docker pulls it): build it locally
+   ./impostors-method/build-docker.sh
 
    docker build -t my-impostors baseline-random-words
    docker run --rm --network none -v "$PWD/runs/docker:/out" my-impostors \

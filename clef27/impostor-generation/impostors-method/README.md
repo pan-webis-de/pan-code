@@ -147,10 +147,31 @@ print(results[0].score, results[0].value_test, results[0].p_values)
 
 ## Docker (organizers)
 
+The image `ghcr.io/pan-webis-de/pan27-impostors-method` is tagged with the package version (`version` in
+`pyproject.toml` = `__version__` in `pan27_impostors/__init__.py`) and as `latest`. Tags are not updated
+automatically: the version tag is created by `build-docker.sh`, and `latest` only moves when you push again.
+The baseline Dockerfiles, and therefore participants' submissions, pin the version (`...:0.2.0`), so that every
+submission keeps the Impostors Method it was built with.
+
 ```
-./build-docker.sh          # builds ghcr.io/pan-webis-de/pan27-impostors-method (base image + evaluator)
-./build-docker.sh --push   # and pushes it
+./build-docker.sh                 # local build for this machine (tags :<version> and :latest), no push
+./build-docker.sh --push          # build for linux/amd64 (TIRA) and linux/arm64 (Apple Silicon) and push both tags
 ```
+
+Releasing a new version:
+
+1. Bump the version in `pyproject.toml` and `pan27_impostors/__init__.py`, and in the `FROM` / `COPY --from` lines
+   of the baseline Dockerfiles (the script warns about Dockerfiles that refer to another version).
+2. `docker login ghcr.io -u <github-user>` with a personal access token (classic) with `write:packages`;
+   you need write access to the `pan-webis-de` packages.
+3. `./build-docker.sh --push`. It refuses to overwrite a version that already exists on ghcr.io
+   (`--force` overwrites it; avoid this once participants have built on that version).
+
+Visibility cannot be set by Docker: new packages on ghcr.io are private. After the **first** push, an organization
+admin sets the package to public once (package page on GitHub > *Package settings* > *Danger zone* >
+*Change visibility* > *Public*); later pushes keep it public. Check that it can be pulled anonymously:
+`docker logout ghcr.io && docker pull ghcr.io/pan-webis-de/pan27-impostors-method:<version>`. The image's
+`org.opencontainers.image.source` label links the package to the `pan-code` repository.
 
 ## License and citation
 
