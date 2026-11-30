@@ -1,4 +1,4 @@
-"""In-data impostor baseline following Koppel & Winter (2014).
+"""In-domain impostor baseline following Koppel & Winter (2014).
 
 Impostors are other texts of the same dataset. For every text, the ``n * n_potential_factor`` most similar
 other texts (space-free character 4-gram TF-IDF, min-max similarity) are the potential impostors, of which
@@ -65,11 +65,11 @@ class InDomainImpostorGenerator(ImpostorGenerator):
                 f"{len(self.ids)} texts); this generator needs the id of the text to find it in that collection."
             )
         if len(self.ids) <= n:
-            raise ImpostorGenerationError(f"The collection has {len(self.ids)} texts, too few for {n} in-data impostors.")
-        k = self.index[text_id]
-        similarity = self._minmax(k)
-        similarity[k] = -np.inf  # never the text itself
-        n_potential = min(len(self.ids) - 1, max(n, int(np.ceil(n * self.n_potential_factor))))
-        ranked = np.argsort(-similarity, kind="stable")[:n_potential]
-        chosen = self.rng.choice(ranked, size=min(n, len(ranked)), replace=False)
+            raise ImpostorGenerationError(f"The collection has {len(self.ids)} texts, too few for {n} in-domain impostors.")
+        k = self.index[text_id]                    # row of the text in the TF-IDF matrix
+        similarity = self._minmax(k)               # min-max similarity of text k to every text
+        similarity[k] = -np.inf                    # the text itself is never ranked as a candidate
+        n_potential = min(len(self.ids) - 1, max(n, int(np.ceil(n * self.n_potential_factor)))) # pool size m = ceil(n·factor), at least n, at most "all other texts"
+        ranked = np.argsort(-similarity, kind="stable")[:n_potential]   # ids of the m most similar texts
+        chosen = self.rng.choice(ranked, size=min(n, len(ranked)), replace=False)  # n of them at random (seeded)
         return [self.texts[j] for j in chosen]
