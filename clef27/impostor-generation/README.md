@@ -19,7 +19,7 @@ times, each time on a different feature representation:
 3. The same is done the other way around: B is compared with A and with A's impostors.
 4. The results are accumulated: the *score* is the share of rounds won, averaged over both directions.
    The decision is made either with a threshold on the score (the traditional variant) or with a hypothesis
-   test per direction (Gutekunst et al., 2026; see [Evaluation](#evaluation)).
+   test per direction ([Gutekunst et al., 2026](https://aclanthology.org/2026.findings-emnlp.164/); see [Evaluation](#evaluation)).
 
 How well it works depends on the impostors.
 If they are too easy to tell apart from the texts (e.g., off-topic or of another genre), B wins almost every
@@ -60,14 +60,16 @@ pairs.jsonl ──► Impostors Method ──── text ───► your gener
 |---|---|
 | `impostors-method/` | Reference Impostors Method + evaluator (pip-installable; also the TIRA evaluator image) |
 | `baseline-random-words/` | Lower-bound baseline: random English words. **Minimal example for your submission.** |
-| `baseline-koppel-winter/` | In-domain impostors: most similar other texts of the dataset (Koppel & Winter, 2014) |
-| `baseline-llm-paraphrase/` | LLM paraphrases of the text as impostors (Qwen2.5-1.5B-Instruct, GPU) |
+| `baseline-in-domain/` | In-domain impostors: most similar other texts of the dataset ([Koppel & Winter, 2014](https://asistdl.onlinelibrary.wiley.com/doi/pdf/10.1002/asi.22954)) |
+| `baseline-retrieval-based/` | Retrieved impostors: BM25 search with medium-frequency words in a local web index ([MS MARCO](https://microsoft.github.io/msmarco/) sample; [Koppel & Winter, 2014](https://asistdl.onlinelibrary.wiley.com/doi/pdf/10.1002/asi.22954)) |
+| `baseline-llm-paraphrase/` | LLM paraphrases of the text as impostors ([Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct), GPU) |
 | `spot-check-dataset/` | Tiny public-domain dataset that TIRA uses to check that submissions run |
 | `run-local.sh` | Runs a generator with the Impostors Method and evaluates the result locally |
 
-Every baseline is a self-contained directory with its own `Dockerfile`, because TIRA builds each submission
+Every baseline is a self-contained directory with its own `Dockerfile`, because [TIRA](https://www.tira.io) builds each submission
 from one directory into a container that runs without internet access. All of them build on the base image
-`ghcr.io/pan-webis-de/pan27-impostors-method` (the Impostors Method + the spot-check data at `/spot-check-dataset`).
+`ghcr.io/pan-webis-de/pan27-impostors-method` (the Impostors Method + the spot-check data at `/spot-check-dataset`),
+pinned to a version (e.g. `:0.2.0`).
 
 ## Quickstart
 
@@ -145,5 +147,5 @@ tira-cli code-submission --dry-run --path . --task impostor-generation-panclef-2
 
 ## References
 
-- Koppel, M., & Winter, Y. (2014). Determining if two documents are written by the same author. JASIST 65(1), 178–187.
-- Gutekunst, K. M., et al. (2026). The Impostors Method as a Statistical Test for Authorship Verification With Large Language Models as Sampling Source for Hard Negatives. EMNLP 2026.
+- [Koppel, M., & Winter, Y. (2014)](https://asistdl.onlinelibrary.wiley.com/doi/pdf/10.1002/asi.22954). Determining if two documents are written by the same author. JASIST 65(1), 178–187.
+- [Gutekunst, K. M., et al. (2026)](https://aclanthology.org/2026.findings-emnlp.164/). The Impostors Method as a Statistical Test for Authorship Verification With Large Language Models as Sampling Source for Hard Negatives. EMNLP 2026.

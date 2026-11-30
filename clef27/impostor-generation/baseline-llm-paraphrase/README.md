@@ -1,6 +1,6 @@
 # LLM Paraphrase Baseline for PAN'27 Impostor Generation
 
-An instruction-tuned LLM (default `Qwen/Qwen2.5-1.5B-Instruct`) paraphrases every text _n_ times with sampling
+An instruction-tuned LLM (default [`Qwen/Qwen2.5-1.5B-Instruct`](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)) paraphrases every text _n_ times with sampling
 (temperature 1.0, top-p 0.95). The paraphrases keep the content and topic of the text but are written by the
 LLM, which makes them in-domain impostors that need no other data.
 
@@ -16,7 +16,7 @@ pip install accelerate torch transformers
 
 ## Submit to TIRA (TODO)
 
-The model is mounted into the container by TIRA (no downloads at runtime, `HF_HUB_OFFLINE=1`):
+The model is mounted into the container by [TIRA](https://www.tira.io) (no downloads at runtime, `HF_HUB_OFFLINE=1`):
 
 ```
 tira-cli code-submission --dry-run \

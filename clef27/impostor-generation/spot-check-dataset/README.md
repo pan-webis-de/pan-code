@@ -1,7 +1,7 @@
 # Impostor Generation 2027: Spot-Check Dataset
 
 This is a **tiny** dataset (20 pairs, 40 texts) to *spot check* submissions, not to train or evaluate approaches.
-Before TIRA accepts a code submission, it runs the software on this dataset to make sure that it builds,
+Before [TIRA](https://www.tira.io) accepts a code submission, it runs the software on this dataset to make sure that it builds,
 runs without internet access, and writes its outputs in the expected format. The scores on this dataset
 are not meaningful.
 
@@ -23,7 +23,7 @@ excerpts come from different books where available.
 ## Source and license
 
 All excerpts are taken from public-domain books of [Project Gutenberg](https://www.gutenberg.org/) as
-distributed with NLTK's `gutenberg` corpus (Austen, Chesterton, Edgeworth, Melville, Bryant, Burgess, Carroll),
+distributed with [NLTK](https://www.nltk.org/)'s [`gutenberg` corpus](https://www.nltk.org/nltk_data/) (Austen, Chesterton, Edgeworth, Melville, Bryant, Burgess, Carroll),
 so they can be shared freely. To regenerate the files (deterministic):
 
 ```

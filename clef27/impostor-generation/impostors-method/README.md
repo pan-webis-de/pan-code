@@ -1,12 +1,12 @@
 # Impostors Method and Evaluator for PAN'27 Impostor Generation
 
-This package contains the reference **Impostors Method** (Koppel & Winter, 2014), the **interface for impostor
+This package contains the reference **Impostors Method** ([Koppel & Winter, 2014](https://asistdl.onlinelibrary.wiley.com/doi/epdf/10.1002/asi.22954)), the **interface for impostor
 generators**, and the **evaluator** of the task. All submissions use the same, fixed method; only the impostor
 generator differs.
 
 Participants run their generator through it, locally (`pip install -e .`) or in Docker: the image
 `ghcr.io/pan-webis-de/pan27-impostors-method` contains this package and the spot-check data at
-`/spot-check-dataset`; submissions build on it, and TIRA uses it as the evaluator.
+`/spot-check-dataset`; submissions build on it, and [TIRA](https://www.tira.io) uses it as the evaluator.
 
 ```
 pip install -e .          # from this directory
@@ -81,12 +81,12 @@ other values locally.
 
 | Option | Default | Note |
 |---|---|---|
-| `--n-impostors` | 25 | impostors per text (Koppel & Winter, 2014) |
+| `--n-impostors` | 25 | impostors per text ([Koppel & Winter, 2014](https://asistdl.onlinelibrary.wiley.com/doi/epdf/10.1002/asi.22954)) |
 | `--rounds` | 100 | |
 | `--portion-delete` | 0.5 | share of features removed per round |
 | `--top-n` | 100000 | most frequent char n-grams |
 | `--ngram-n` | 4 | character n-gram length |
-| `--min-tokens` | 500 | shorter texts are bootstrapped to 500 tokens (Bevendorff et al., 2019); 0 turns it off |
+| `--min-tokens` | 500 | shorter texts are bootstrapped to 500 tokens ([Bevendorff et al., 2019](https://aclanthology.org/N19-1068/)); 0 turns it off |
 | `--alpha` | 0.05 | family-wise over both directions |
 | `--threshold` | 0.1 | for `value_threshold` |
 | `--disagreement` | unanswered | or `different`: what the test decides when the directions disagree |
@@ -138,7 +138,7 @@ print(results[0].score, results[0].value_test, results[0].p_values)
 |---|---|
 | `auc`, `brier` (1 − Brier score) | `score` |
 | `{test,threshold}_precision`, `_recall`, `_f1`, `_accuracy` | answered pairs |
-| `{test,threshold}_c@1`, `_f05u` | all pairs, unanswered pairs count as in PAN (c@1: Peñas & Rodrigo, 2011) |
+| `{test,threshold}_c@1`, `_f05u` | all pairs, unanswered pairs count as in PAN (c@1: [Peñas & Rodrigo, 2011](https://aclanthology.org/P11-1142.pdf)) |
 | `{test,threshold}_coverage` | share of answered pairs |
 | `{test,threshold}_overall` | mean of AUC, c@1, F0.5u, F1 and Brier (as in PAN AV) |
 | `share_impostors_dropped`, `pairs_without_valid_impostors`, `median_impostor_length_ratio` | diagnostics of the impostors |
@@ -176,7 +176,7 @@ admin sets the package to public once (package page on GitHub > *Package setting
 ## License and citation
 
 MIT (see `LICENSE`): free to use, including for research. If you use this implementation or the hypothesis-test
-variant of the Impostors Method in your work, please cite Gutekunst et al. (2026):
+variant of the Impostors Method in your work, please cite [Gutekunst et al. (2026)](https://aclanthology.org/2026.findings-emnlp.164/):
 
 ```bibtex
 @inproceedings{gutekunst:2026,
