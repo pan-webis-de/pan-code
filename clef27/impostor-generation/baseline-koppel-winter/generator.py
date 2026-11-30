@@ -10,8 +10,11 @@ Gutekunst et al., 2026). If the dataset contains several texts by the same autho
 Koppel & Winter (2014) also retrieved impostors on the fly via web search; that is not possible here because
 submissions run without internet access.
 
-Reference: Koppel, M., & Winter, Y. (2014). Determining if two documents are written by the same author.
-JASIST 65(1), 178-187.
+References:
+Koppel, M., & Winter, Y. (2014). Determining if two documents are written by the same author. JASIST 65(1),
+178-187.
+Gutekunst, K. M., et al. (2026). The Impostors Method as a Statistical Test for Authorship Verification With Large
+Language Models as Sampling Source for Hard Negatives. EMNLP 2026.
 """
 from typing import Dict, List, Optional
 
