@@ -61,7 +61,7 @@ pairs.jsonl ──► Impostors Method ──── text ───► your gener
 | `impostors-method/` | Reference Impostors Method + evaluator (pip-installable; also the TIRA evaluator image) |
 | `baseline-random-words/` | Lower-bound baseline: random English words. **Minimal example for your submission.** |
 | `baseline-in-domain/` | In-domain impostors: most similar other texts of the dataset ([Koppel & Winter, 2014](https://asistdl.onlinelibrary.wiley.com/doi/pdf/10.1002/asi.22954)) |
-| `baseline-retrieval-based/` | Retrieved impostors: BM25 search with medium-frequency words in a local web index ([MS MARCO](https://microsoft.github.io/msmarco/) sample; [Koppel & Winter, 2014](https://asistdl.onlinelibrary.wiley.com/doi/pdf/10.1002/asi.22954)) |
+| `baseline-retrieval-based/` | Retrieved impostors: search (default BM25) with medium-frequency words in a local index (default: [MS MARCO](https://microsoft.github.io/msmarco/) sample; [Koppel & Winter, 2014](https://asistdl.onlinelibrary.wiley.com/doi/pdf/10.1002/asi.22954)) |
 | `baseline-llm-paraphrase/` | LLM paraphrases of the text as impostors ([Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct), GPU) |
 | `spot-check-dataset/` | Tiny public-domain dataset that TIRA uses to check that submissions run |
 | `run-local.sh` | Runs a generator with the Impostors Method and evaluates the result locally |

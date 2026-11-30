@@ -1,1 +1,3 @@
 runs/
+baseline-retrieval-based/index/
+baseline-retrieval-based/msmarco-1gb.jsonl
