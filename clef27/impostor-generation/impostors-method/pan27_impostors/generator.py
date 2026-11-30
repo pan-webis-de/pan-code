@@ -104,7 +104,7 @@ def load_generator(spec: str, **kwargs) -> ImpostorGenerator:
     function, so you only need it to use a generator from Python::
 
         generator = load_generator("baseline-random-words/generator.py")
-        generator = load_generator("baseline-koppel-winter/generator.py:InDomainImpostorGenerator", seed=1)
+        generator = load_generator("baseline-in-domain/generator.py:InDomainImpostorGenerator", seed=1)
         impostors = generator("Some text ...", n=25)
     """
     target, _, class_name = spec.partition(":")
