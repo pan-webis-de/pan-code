@@ -152,8 +152,30 @@ print(results[0].score, results[0].value_test, results[0].p_values)
 ./build-docker.sh --push   # and pushes it
 ```
 
+## License and citation
+
+MIT (see `LICENSE`): free to use, including for research. If you use this implementation or the hypothesis-test
+variant of the Impostors Method in your work, please cite Gutekunst et al. (2026):
+
+```bibtex
+@inproceedings{gutekunst:2026,
+  address =                  {Budapest, Hungary},
+  author =                   {Klara M. Gutekunst and Yaron Winter and Martin Potthast},
+  booktitle =                {31st Conference on Empirical Methods in Natural Language Processing (EMNLP 2026) (Findings)},
+  doi =                      {10.18653/2026.findings-emnlp.164},
+  month =                    oct,
+  pages =                    {3473-3499},
+  publisher =                {Association for Computational Linguistics},
+  site =                     {Budapest, Hungary},
+  title =                    {{The Impostors Method as a Statistical Test for Authorship Verification With Large Language Models as Sampling Source for Hard Negatives}},
+  url =                      {https://aclanthology.org/2026.findings-emnlp.164/},
+  year =                     2026
+}
+```
+
 ## References
 
-- Koppel, M., & Winter, Y. (2014). Determining if two documents are written by the same author. JASIST 65(1), 178–187.
-- Bevendorff, J., Stein, B., Hagen, M., & Potthast, M. (2019). Generalizing Unmasking for Short Texts. NAACL.
-- Peñas, A., & Rodrigo, A. (2011). A Simple Measure to Assess Non-response. ACL.
+- [Koppel, M., & Winter, Y. (2014)](https://asistdl.onlinelibrary.wiley.com/doi/epdf/10.1002/asi.22954). Determining if two documents are written by the same author. JASIST 65(1), 178–187.
+- [Bevendorff, J., Stein, B., Hagen, M., & Potthast, M. (2019)](https://aclanthology.org/N19-1068/). Generalizing Unmasking for Short Texts. NAACL.
+- [Peñas, A., & Rodrigo, A. (2011)](https://aclanthology.org/P11-1142.pdf). A Simple Measure to Assess Non-response. ACL.
+- [Gutekunst, K. M., et al. (2026)](https://aclanthology.org/2026.findings-emnlp.164/). The Impostors Method as a Statistical Test for Authorship Verification With Large Language Models as Sampling Source for Hard Negatives. EMNLP 2026.
