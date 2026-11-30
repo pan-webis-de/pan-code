@@ -20,6 +20,11 @@ PROMPT = (
 )
 
 
+def _device() -> str:
+    mps = getattr(torch.backends, "mps", None)
+    return "mps" if mps is not None and mps.is_available() else "cpu"
+
+
 class LLMParaphraseGenerator(ImpostorGenerator):
     def __init__(self, model: str = "Qwen/Qwen2.5-1.5B-Instruct", batch_size: int = 5,
                  temperature: float = 1.0, top_p: float = 0.95, seed: int = 42):
@@ -29,9 +34,10 @@ class LLMParaphraseGenerator(ImpostorGenerator):
         self.tokenizer.padding_side = "left"
         if self.tokenizer.pad_token_id is None:
             self.tokenizer.pad_token_id = self.tokenizer.eos_token_id
-        self.model = AutoModelForCausalLM.from_pretrained(
-            model, torch_dtype="auto", device_map="auto" if torch.cuda.is_available() else None
-        )
+        if torch.cuda.is_available():  # Linux/Windows with NVIDIA GPU(s)
+            self.model = AutoModelForCausalLM.from_pretrained(model, torch_dtype="auto", device_map="auto")
+        else:  # Apple Silicon GPU (MPS) if available, otherwise CPU
+            self.model = AutoModelForCausalLM.from_pretrained(model, torch_dtype="auto").to(_device())
         self.batch_size, self.temperature, self.top_p = batch_size, temperature, top_p
         self.model_id = model
 
@@ -41,6 +47,7 @@ class LLMParaphraseGenerator(ImpostorGenerator):
         return {
             "model": self.model_id,
             "model_revision": getattr(self.model.config, "_commit_hash", None),
+            "device": str(self.model.device),
             "temperature": self.temperature,
             "top_p": self.top_p,
             "prompt": PROMPT,
