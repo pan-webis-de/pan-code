@@ -4,6 +4,9 @@ Impostors are other texts of the same dataset. For every text, the ``n * n_poten
 other texts (space-free character 4-gram TF-IDF, min-max similarity) are the potential impostors, of which
 ``n`` are drawn at random.
 
+Impostors are thus only matched on genre (same dataset), not on author attributes such as age or sex (unlike
+Gutekunst et al., 2026). If the dataset contains several texts by the same author, these can become impostors.
+
 Koppel & Winter (2014) also retrieved impostors on the fly via web search; that is not possible here because
 submissions run without internet access.
 
@@ -18,13 +21,19 @@ from pan27_impostors import ImpostorGenerationError, ImpostorGenerator
 from pan27_impostors.features import make_vectorizer
 
 
-class InDataImpostorGenerator(ImpostorGenerator):
+class InDomainImpostorGenerator(ImpostorGenerator):
     def __init__(self, n_potential_factor: float = 1.5, top_n: int = 100_000, seed: int = 42):
         super().__init__(seed=seed)
         self.n_potential_factor = n_potential_factor  # candidate pool size (later: draw n among them): ceil(n * factor)
         self.top_n = top_n  # vocabulary size: keep the top_n most frequent character 4-grams of the collection
 
     def fit(self, collection: Dict[str, str]) -> None:
+        """Index the texts the impostors are drawn from.
+
+        :param collection: text id -> text, e.g. ``{"eb6e5842-...": "You miserable little wretches ...", ...}``. The
+            ids are the ones later passed to ``generate`` as ``text_id``. The Impostors Method passes all texts of
+            the dataset.
+        """
         self.ids = list(collection)
         self.texts = [collection[i] for i in self.ids]
         self.index = {tid: k for k, tid in enumerate(self.ids)}
@@ -48,8 +57,13 @@ class InDataImpostorGenerator(ImpostorGenerator):
             return np.where(maximum > 0, minimum / maximum, 0.0)
 
     def generate(self, text: str, n: int, text_id: Optional[str] = None) -> List[str]:
+        if not hasattr(self, "index"):
+            raise ImpostorGenerationError("Call fit() with the collection (dict text id -> text) before generate().")
         if text_id not in self.index:
-            raise ImpostorGenerationError(f"Text {text_id} was not part of the collection passed to fit().")
+            raise ImpostorGenerationError(
+                f"text_id {text_id!r} is not in the collection passed to fit() (dict text id -> text with "
+                f"{len(self.ids)} texts); this generator needs the id of the text to find it in that collection."
+            )
         if len(self.ids) <= n:
             raise ImpostorGenerationError(f"The collection has {len(self.ids)} texts, too few for {n} in-data impostors.")
         k = self.index[text_id]
