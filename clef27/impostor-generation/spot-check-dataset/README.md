@@ -12,6 +12,7 @@ configs:
 tira_configs:
   resolve_inputs_to: "."
   resolve_truths_to: "."
+  default_upload_name: "spot_check"
   baseline:
     link: https://github.com/pan-webis-de/pan-code/tree/master/clef27/impostor-generation/baseline-random-words
     command: impostors-method run --generator /generator.py --input $inputDataset/pairs.jsonl --output-directory $outputDir --jobs 0
@@ -19,12 +20,10 @@ tira_configs:
       name: ["*.jsonl"]
       config: {"required_fields":["id"],"minimum_lines":3}
   input_format:
-    name: "pairs.jsonl"
-    config:
-      max_size_mb: 150
-      config: {"required_fields":["id","text_ids","pair"],"minimum_lines":3}
+    name: "*.jsonl"
+    config: {"required_fields":["id","text_ids","pair"],"minimum_lines":3,"max_size_mb":150}
   truth_format:
-    name: "truth.jsonl"
+    name: "*.jsonl"
     config: {"required_fields":["id","same"],"minimum_lines":3}
   evaluator:
     image: ghcr.io/pan-webis-de/pan27-impostors-method:0.3.1
