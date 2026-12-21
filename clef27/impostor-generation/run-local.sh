@@ -35,7 +35,7 @@ impostors-method run --generator "$GENERATOR" --input "$DATASET/pairs.jsonl" \
     --output-directory "$OUTPUT/run" --jobs 0
 
 echo -e "\n(2) Evaluation"
-impostors-method evaluate --truth "$DATASET/truth.jsonl" --run "$OUTPUT/run" \
+impostors-method evaluate --pairs "$DATASET/pairs.jsonl" --truth "$DATASET/truth.jsonl" --run "$OUTPUT/run" --group-by all \
     --output-directory "$OUTPUT/evaluation" --jobs 0
 
 echo "Results: $OUTPUT/run/{predictions,impostors}.jsonl and $OUTPUT/evaluation/evaluation.json"

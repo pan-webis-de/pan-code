@@ -5,8 +5,8 @@ RUN apt-get update \
 	&& rm -rf /var/lib/apt/lists/*
 
 # the Impostors Method and /spot-check-dataset from the base image (GPU base images cannot build FROM it)
-COPY --from=ghcr.io/pan-webis-de/pan27-impostors-method:0.2.0 /opt/impostors-method /opt/impostors-method
-COPY --from=ghcr.io/pan-webis-de/pan27-impostors-method:0.2.0 /spot-check-dataset /spot-check-dataset
+COPY --from=ghcr.io/pan-webis-de/pan27-impostors-method:0.3.1 /opt/impostors-method /opt/impostors-method
+COPY --from=ghcr.io/pan-webis-de/pan27-impostors-method:0.3.1 /spot-check-dataset /spot-check-dataset
 
 COPY requirements.txt /tmp/requirements.txt
 RUN pip3 install --no-cache-dir --break-system-packages /opt/impostors-method -r /tmp/requirements.txt \

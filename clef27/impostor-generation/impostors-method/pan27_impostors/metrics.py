@@ -2,6 +2,7 @@
 
 Decisions are 1 (same author), 0 (different author) or 0.5 (unanswered).
 """
+from collections import defaultdict
 from typing import Dict, List, Optional, Sequence
 
 import numpy as np
@@ -94,6 +95,40 @@ def evaluate_predictions(predictions: List[Dict], truth: Dict[str, bool]) -> Dic
     result["pairs"] = len(ids)
     result["pairs_without_valid_impostors"] = int(sum(not by_id[i]["valid"] for i in ids))
     result["share_impostors_dropped"] = float(dropped / (used + dropped)) if used + dropped else 0.0
+    return result
+
+
+NO_ENTRY = "no entry"
+
+
+def group_fields(pairs: List[Dict]) -> List[str]:
+    """All fields that occur in the ``groups`` of any pair."""
+    return sorted({field for p in pairs for field in (p.get("groups") or {})})
+
+
+def group_value(pair: Dict, field: str) -> str:
+    """The pair's value of a groups field as a string; NO_ENTRY if the pair has no (or an empty) value."""
+    value = (pair.get("groups") or {}).get(field)
+    return NO_ENTRY if value is None or value == "" else str(value)
+
+
+def evaluate_by_group(predictions: List[Dict], pairs: List[Dict], fields: Sequence[str]) -> Dict[str, Dict]:
+    """field -> value -> the measures of :func:`evaluate_predictions` on the pairs with this value.
+
+    Pairs without the field form the group NO_ENTRY (listed last). Measures that need both classes (AUC) are None
+    for groups with same-author or different-author pairs only.
+    """
+    result = {}
+    for field in fields:
+        buckets = defaultdict(dict)
+        for p in pairs:
+            buckets[group_value(p, field)][p["id"]] = bool(p["same"])
+        result[field] = {}
+        for value in sorted(buckets, key=lambda v: (v == NO_ENTRY, v)):
+            truth = buckets[value]
+            measures = evaluate_predictions(predictions, truth)
+            measures["same_author_pairs"] = sum(truth.values())
+            result[field][value] = measures
     return result
 
 

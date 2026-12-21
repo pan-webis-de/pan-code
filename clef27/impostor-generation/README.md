@@ -69,7 +69,7 @@ pairs.jsonl ──► Impostors Method ──── text ───► your gener
 Every baseline is a self-contained directory with its own `Dockerfile`, because [TIRA](https://www.tira.io) builds each submission
 from one directory into a container that runs without internet access. All of them build on the base image
 `ghcr.io/pan-webis-de/pan27-impostors-method` (the Impostors Method + the spot-check data at `/spot-check-dataset`),
-pinned to a version (e.g. `:0.2.0`).
+pinned to a version (e.g. `:0.3.1`).
 
 ## Quickstart
 
@@ -85,6 +85,12 @@ To develop in the same environment that TIRA runs, open a baseline directory as 
 Run your generator on the training data from Zenodo the same way:
 `./run-local.sh my-generator path/to/train`.
 
+`run-local.sh` runs both steps that TIRA runs: (1) the Impostors Method with your generator (`impostors-method run`,
+your submission's container) and (2) the evaluation against `truth.jsonl` (`impostors-method evaluate`, the evaluator
+container). You can evaluate on the spot-check and training data yourself, also with Docker; only the test labels stay
+hidden on TIRA. See [Evaluate your run](baseline-random-words/README.md#evaluate-your-run).
+To compare your runs with the baselines on the same dataset: `impostors-method compare runs/*/evaluation`.
+
 ## Data formats
 
 **Input** `pairs.jsonl` (one pair per line, no labels; `text_ids` is optional):
@@ -93,7 +99,14 @@ Run your generator on the training data from Zenodo the same way:
 {"id": "…", "text_ids": ["…", "…"], "pair": ["text 1", "text 2"]}
 ```
 
-**Truth** `truth.jsonl` (hidden on TIRA, included in the training data): the same plus `"same": true|false`.
+**Truth** `truth.jsonl` (hidden on TIRA, included in the training data): the labels only, joined with the input by `id`:
+
+```
+{"id": "…", "same": true, "groups": {"dataset": "…", "topic": "…"}, "authors": ["…", "…"], "sources": ["…", "…"]}
+```
+
+`groups` holds what both texts of a pair share (dataset, topic, genre, …); the evaluation also reports the measures
+per value of each of these fields (`--group-by`), with pairs that lack a field under `"no entry"`.
 
 **Output** of a run (written by `impostors-method run`, not by your code):
 

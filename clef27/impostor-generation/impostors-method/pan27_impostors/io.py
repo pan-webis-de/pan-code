@@ -1,4 +1,5 @@
 """Reading and writing the task's file formats."""
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -6,24 +7,46 @@ from typing import Dict, Iterable, List, Optional, Union
 
 PathLike = Union[str, Path]
 
+GZIP_MAGIC = b"\x1f\x8b"
+
+
+def is_gzip(file: PathLike) -> bool:
+    """Whether ``file`` is gzip-compressed, judged by its first two bytes (not by its name)."""
+    with open(file, "rb") as f:
+        return f.read(2) == GZIP_MAGIC
+
+
+def open_text(file: PathLike):
+    """Open ``file`` for reading as UTF-8 text, decompressing it if it is gzip-compressed.
+
+    The check uses the content, so a compressed file works whatever it is called: ``pairs.jsonl.gz`` as
+    published on Zenodo, but also a compressed file stored as ``pairs.jsonl`` (e.g., by a TIRA import).
+    """
+    if is_gzip(file):
+        return gzip.open(file, "rt", encoding="utf-8")
+    return open(file, encoding="utf-8")
+
 
 def resolve_jsonl(path: PathLike, preferred_name: Optional[str] = None) -> Path:
     """Return a single .jsonl file for ``path``.
 
     ``path`` may be a file or a directory. For a directory, ``preferred_name`` is used if it exists,
-    otherwise the directory must contain exactly one ``*.jsonl`` file.
+    otherwise the directory must contain exactly one ``*.jsonl`` file. Gzip-compressed files are accepted as well:
+    ``preferred_name + ".gz"`` and ``*.jsonl.gz`` (and see :func:`open_text`).
     """
     path = Path(path)
     if path.is_file():
         return path
     if not path.is_dir():
         raise FileNotFoundError(f"{path} does not exist.")
-    if preferred_name and (path / preferred_name).is_file():
-        return path / preferred_name
-    candidates = sorted(path.glob("*.jsonl"))
+    if preferred_name:
+        for name in (preferred_name, preferred_name + ".gz"):
+            if (path / name).is_file():
+                return path / name
+    candidates = sorted(path.glob("*.jsonl")) + sorted(path.glob("*.jsonl.gz"))
     if len(candidates) != 1:
         raise ValueError(
-            f"Expected exactly one *.jsonl file in {path}"
+            f"Expected exactly one *.jsonl (or *.jsonl.gz) file in {path}"
             + (f" (or a file called {preferred_name})" if preferred_name else "")
             + f", found {[c.name for c in candidates]}."
         )
@@ -33,7 +56,7 @@ def resolve_jsonl(path: PathLike, preferred_name: Optional[str] = None) -> Path:
 def load_jsonl(path: PathLike, preferred_name: Optional[str] = None) -> List[Dict]:
     file = resolve_jsonl(path, preferred_name)
     records = []
-    with open(file, encoding="utf-8") as f:
+    with open_text(file) as f:
         for line_number, line in enumerate(f, start=1):
             line = line.strip()
             if not line:
@@ -84,11 +107,60 @@ def load_pairs(path: PathLike) -> List[Dict]:
 
 
 def load_truth(path: PathLike) -> List[Dict]:
-    """Load truth.jsonl: like pairs.jsonl plus ``"same": bool``."""
-    records = _normalize_pairs(load_jsonl(path, "truth.jsonl"), "truth.jsonl")
-    if any("same" not in p for p in records):
-        raise ValueError("Every line of truth.jsonl needs a 'same' field.")
+    """Load truth.jsonl: ``{"id", "same": bool, ...}``, one line per pair.
+
+    The labels only, without the texts (those are in pairs.jsonl, see :func:`load_labelled_pairs`). Truth files
+    that also contain the texts (``"pair"``, as in earlier versions of the task's data) are accepted as well.
+    """
+    records = load_jsonl(path, "truth.jsonl")
+    for p in records:
+        if "id" not in p or "same" not in p:
+            raise ValueError(f"Every line of truth.jsonl needs an 'id' and a 'same' field, got keys {sorted(p)}.")
+    ids = [p["id"] for p in records]
+    if len(set(ids)) != len(ids):
+        raise ValueError("truth.jsonl contains a pair id more than once.")
     return records
+
+
+def _pairs_next_to(truth_path: PathLike) -> Optional[Path]:
+    """pairs.jsonl (or pairs.jsonl.gz) in the same directory as the truth file (or in the truth directory), if it exists."""
+    truth_path = Path(truth_path)
+    directory = truth_path if truth_path.is_dir() else truth_path.parent
+    for name in ("pairs.jsonl", "pairs.jsonl.gz"):
+        if (directory / name).is_file():
+            return directory / name
+    return None
+
+
+def load_labelled_pairs(truth_path: PathLike, pairs_path: Optional[PathLike] = None) -> List[Dict]:
+    """Join the texts of pairs.jsonl with the labels of truth.jsonl by pair id (in the order of the truth file).
+
+    ``pairs_path`` defaults to a pairs.jsonl next to the truth file. Without one, the truth file itself must
+    contain the texts (old format). Both files must contain exactly the same pair ids.
+    """
+    truth = load_truth(truth_path)
+    pairs_path = pairs_path if pairs_path is not None else _pairs_next_to(truth_path)
+    if pairs_path is None:
+        if all("pair" in p for p in truth):
+            return _normalize_pairs(truth, "truth.jsonl")
+        raise ValueError("truth.jsonl contains no texts: pass the inputs with --pairs (pairs.jsonl).")
+
+    pair_records = load_pairs(pairs_path)
+    pairs = {p["id"]: p for p in pair_records}
+    if len(pairs) != len(pair_records):
+        raise ValueError("pairs.jsonl contains a pair id more than once.")
+    truth_ids = {p["id"] for p in truth}
+    if truth_ids != set(pairs):
+        missing, extra = sorted(truth_ids - set(pairs)), sorted(set(pairs) - truth_ids)
+        raise ValueError(f"pairs.jsonl and truth.jsonl contain different pairs: {len(missing)} only in the truth "
+                         f"(e.g. {missing[:3]}), {len(extra)} only in the pairs (e.g. {extra[:3]}).")
+    labelled = []
+    for t in truth:
+        p = pairs[t["id"]]
+        if "pair" in t and list(t["pair"]) != list(p["pair"]):
+            raise ValueError(f"Pair {t['id']} has different texts in pairs.jsonl and truth.jsonl.")
+        labelled.append({**t, **p, "same": t["same"]})
+    return labelled
 
 
 def texts_from_pairs(pairs: List[Dict]) -> Dict[str, str]:

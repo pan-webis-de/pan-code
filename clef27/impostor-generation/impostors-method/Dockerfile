@@ -16,4 +16,4 @@ RUN pip3 install --no-cache-dir /opt/impostors-method
 COPY spot-check-dataset/pairs.jsonl spot-check-dataset/truth.jsonl /spot-check-dataset/
 
 # TIRA evaluator command:
-# impostors-method evaluate --truth $inputDataset/truth.jsonl --run $inputRun --output-directory $outputDir --jobs 0
+# impostors-method evaluate --pairs $inputDataset/pairs.jsonl --truth $inputDataset/truth.jsonl --run $inputRun --output-directory $outputDir --jobs 0

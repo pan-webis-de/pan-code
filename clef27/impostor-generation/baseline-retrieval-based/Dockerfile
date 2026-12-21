@@ -1,6 +1,6 @@
 # The base image contains the Impostors Method (impostors-method CLI) and /spot-check-dataset.
 # Build the index first (see README.md); it is copied into the image.
-FROM ghcr.io/pan-webis-de/pan27-impostors-method:0.2.0
+FROM ghcr.io/pan-webis-de/pan27-impostors-method:0.3.1
 
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends default-jre-headless \

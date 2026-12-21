@@ -1,5 +1,5 @@
 # The base image contains the Impostors Method (impostors-method CLI) and /spot-check-dataset.
-FROM ghcr.io/pan-webis-de/pan27-impostors-method:0.2.0
+FROM ghcr.io/pan-webis-de/pan27-impostors-method:0.3.1
 
 COPY requirements.txt /tmp/requirements.txt
 RUN pip3 install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt

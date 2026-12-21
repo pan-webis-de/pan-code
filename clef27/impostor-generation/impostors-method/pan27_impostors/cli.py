@@ -1,4 +1,4 @@
-"""Command line interface: ``impostors-method run | evaluate | tune-threshold``."""
+"""Command line interface: ``impostors-method run | evaluate | compare | tune-threshold``."""
 import json
 import logging
 import time
@@ -10,10 +10,13 @@ import numpy as np
 
 from pan27_impostors.generator import PrecomputedImpostors, load_generator
 from pan27_impostors.io import (
-    load_impostors, load_jsonl, load_pairs, load_truth, sha256, texts_from_pairs, write_jsonl, write_prototext,
+    load_impostors, load_jsonl, load_labelled_pairs, load_pairs, load_truth, sha256, texts_from_pairs, write_jsonl,
+    write_prototext,
 )
 from pan27_impostors.method import ImpostorsMethod, ImpostorsMethodConfig
-from pan27_impostors.metrics import decision_measures, evaluate_predictions, impostor_statistics
+from pan27_impostors.metrics import (
+    decision_measures, evaluate_by_group, evaluate_predictions, group_fields, impostor_statistics,
+)
 
 _DEFAULTS = ImpostorsMethodConfig()
 
@@ -83,19 +86,27 @@ def run(generator_spec, generator_args, input_path, output_directory, jobs, **kw
 
 
 @main.command()
-@click.option("--truth", type=Path, required=True, help="truth.jsonl (or a directory containing it).")
+@click.option("--truth", type=Path, required=True, help="truth.jsonl with the labels (or a directory containing it).")
+@click.option("--pairs", "pairs_path", type=Path,
+              help="pairs.jsonl with the texts (or a directory containing it) [default: next to the truth].")
 @click.option("--run", "run_directory", type=Path, required=True,
               help="Output directory of 'run' (with impostors.jsonl and predictions.jsonl).")
 @click.option("--output-directory", type=Path, help="Writes predictions.jsonl, evaluation.json and evaluation.prototext.")
 @click.option("--jobs", type=int, default=1, show_default=True, help="Parallel processes (0 = all cores).")
+@click.option("--group-by", "group_by", multiple=True,
+              help="Also report the measures per value of this field of 'groups' in truth.jsonl (repeatable; 'all': "
+                   "every field that occurs). Pairs without the field are reported as 'no entry'.")
 @config_options
-def evaluate(truth, run_directory, output_directory, jobs, **kwargs):
+def evaluate(truth, pairs_path, run_directory, output_directory, jobs, group_by, **kwargs):
     """Evaluate a run: re-run the Impostors Method on the logged impostors and compute the measures.
 
     Re-running with the official settings makes the scores depend only on the impostors.
     """
     config = _config(kwargs)
-    pairs = load_truth(truth)
+    pairs = load_labelled_pairs(truth, pairs_path)
+    if any(not isinstance(p.get("groups") or {}, dict) for p in pairs):
+        raise click.UsageError("'groups' in truth.jsonl must be an object, e.g. {\"topic\": \"…\"}.")
+    fields = group_fields(pairs) if "all" in group_by else list(dict.fromkeys(group_by))
     texts = texts_from_pairs(pairs)
     records = load_jsonl(Path(run_directory) / "impostors.jsonl")
     impostors = load_impostors(records)
@@ -112,10 +123,14 @@ def evaluate(truth, run_directory, output_directory, jobs, **kwargs):
     submitted = {p["id"]: p["score"] for p in load_jsonl(Path(run_directory) / "predictions.jsonl")}
     evaluation["run_predictions_consistent"] = all(abs(submitted.get(p["id"], -1) - p["score"]) < 1e-9 for p in predictions)
 
+    if fields:  # in evaluation.json only; evaluation.prototext (the TIRA leaderboard) keeps the overall measures
+        evaluation["groups"] = evaluate_by_group(predictions, pairs, fields)
+
     click.echo(json.dumps(evaluation, indent=2))
     if output_directory:
         write_jsonl(predictions, output_directory / "predictions.jsonl")
-        write_prototext(evaluation, output_directory / "evaluation.prototext")
+        overall = {k: v for k, v in evaluation.items() if k != "groups"}
+        write_prototext(overall, output_directory / "evaluation.prototext")
         with open(output_directory / "evaluation.json", "w") as f:
             json.dump(evaluation, f, indent=2)
 
@@ -138,6 +153,78 @@ def tune_threshold(truth, predictions, objective):
     best = max(candidates, key=lambda t: decision_measures(y, (scores > t).astype(float))[objective])
     measures = decision_measures(y, (scores > best).astype(float))
     click.echo(json.dumps({"threshold": float(best), objective: measures[objective], "pairs": len(ids)}, indent=2))
+
+
+COMPARE_MEASURES = ("test_overall", "threshold_overall", "auc", "brier", "test_c@1", "test_f05u", "test_f1",
+                    "test_coverage", "share_impostors_dropped", "mean_generation_seconds_per_text")
+
+
+def _run_name(path: Path) -> str:
+    """runs/<name>/evaluation[/evaluation.json] -> <name>; otherwise the directory's name."""
+    directory = path.parent if path.is_file() else path
+    return directory.parent.name if directory.name == "evaluation" else directory.name
+
+
+def _format_value(value) -> str:
+    if value is None:
+        return "–"
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, float):
+        return f"{value:.3f}"
+    return str(value)
+
+
+@main.command()
+@click.argument("evaluations", nargs=-1, required=True, type=Path)
+@click.option("--measure", "measures", multiple=True,
+              help=f"Measure to show (repeatable) [default: {', '.join(COMPARE_MEASURES)}].")
+@click.option("--sort-by", default="test_overall", show_default=True,
+              help="Measure to sort by, best first ('brier' is 1 − Brier score, so higher is better for all "
+                   "measures except mean_generation_seconds_per_text and share_impostors_dropped).")
+@click.option("--format", "output_format", type=click.Choice(["text", "markdown", "csv"]), default="text",
+              show_default=True)
+def compare(evaluations, measures, sort_by, output_format):
+    """Compare the results of several evaluated runs in one table.
+
+    EVALUATIONS are output directories of 'evaluate' (or the evaluation.json files in them), e.g.
+    runs/*/evaluation. Only compare runs that were evaluated on the same dataset.
+    """
+    rows = []
+    for path in evaluations:
+        file = path / "evaluation.json" if path.is_dir() else path
+        if not file.is_file():
+            raise click.UsageError(f"No evaluation.json in {path}; run 'impostors-method evaluate' first.")
+        with open(file) as f:
+            rows.append((_run_name(path), json.load(f)))
+    measures = list(measures) or list(COMPARE_MEASURES)
+
+    lower_is_better = {"mean_generation_seconds_per_text", "share_impostors_dropped", "pairs_without_valid_impostors"}
+    sign = 1 if sort_by in lower_is_better else -1
+    rows.sort(key=lambda row: (row[1].get(sort_by) is None, sign * (row[1].get(sort_by) or 0)))
+
+    pairs = {row[1].get("pairs") for row in rows}
+    if len(pairs) > 1:
+        click.echo(f"Warning: the runs were evaluated on different numbers of pairs ({sorted(pairs, key=str)}).",
+                   err=True)
+
+    header = ["run", *measures]
+    table = [[name, *(_format_value(evaluation.get(m)) for m in measures)] for name, evaluation in rows]
+    if output_format == "csv":
+        import csv
+        import sys
+        writer = csv.writer(sys.stdout)
+        writer.writerow(header)
+        writer.writerows([[name, *(evaluation.get(m) for m in measures)] for name, evaluation in rows])
+    elif output_format == "markdown":
+        click.echo("| " + " | ".join(header) + " |")
+        click.echo("|" + "|".join(["---"] + ["---:"] * len(measures)) + "|")
+        for line in table:
+            click.echo("| " + " | ".join(line) + " |")
+    else:
+        widths = [max(len(str(line[i])) for line in [header, *table]) for i in range(len(header))]
+        for line in [header, *table]:
+            click.echo("  ".join([line[0].ljust(widths[0])] + [c.rjust(w) for c, w in zip(line[1:], widths[1:])]))
 
 
 if __name__ == "__main__":

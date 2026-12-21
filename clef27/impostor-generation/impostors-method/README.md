@@ -101,14 +101,33 @@ other values locally.
 impostors-method run --generator generator.py --input pairs.jsonl --output-directory run/ --jobs 0
 
 # Evaluate a run (what TIRA does): re-runs the method on run/impostors.jsonl, writes evaluation.json/.prototext
-impostors-method evaluate --truth truth.jsonl --run run/ --output-directory evaluation/ --jobs 0
+impostors-method evaluate --pairs pairs.jsonl --truth truth.jsonl --run run/ --output-directory evaluation/ --jobs 0
+
+# Compare several evaluated runs (e.g., your generator and the baselines) in one table
+impostors-method compare runs/*/evaluation --format markdown
 
 # Choose a threshold on labelled data (e.g., the training set) for the traditional variant
 impostors-method tune-threshold --truth truth.jsonl --predictions run/predictions.jsonl --objective accuracy
 ```
 
-`pairs.jsonl` lines look like `{"id", "text_ids": [a, b], "pair": [text_a, text_b]}`; `truth.jsonl` adds
-`"same"`. `text_ids` is optional, so earlier PAN authorship verification datasets work as they are.
+All input files (`pairs.jsonl`, `truth.jsonl`, `impostors.jsonl`) may be gzip-compressed, recognised by their content,
+not their name: `pairs.jsonl.gz` as published on Zenodo works, and so does a compressed file stored as `pairs.jsonl`.
+
+`pairs.jsonl` lines look like `{"id", "text_ids": [a, b], "pair": [text_a, text_b]}`; `truth.jsonl` holds the labels
+only, `{"id", "same", ...}`, and `evaluate` joins both by `id` (both must contain the same pairs). `--pairs` defaults to a
+`pairs.jsonl` next to the truth file.
+
+`truth.jsonl` may contain a pair-level `"groups": {"dataset": "blog", "topic": "…", …}`. `evaluate --group-by topic`
+(repeatable; `--group-by all` for every field that occurs) adds the measures per value under `"groups"` in
+`evaluation.json`, e.g. `groups.topic.Technology.auc`; pairs without the field are reported under `"no entry"`. The
+grouped measures are not written to `evaluation.prototext`, so the TIRA leaderboard keeps the overall measures. `text_ids` is optional, so earlier PAN authorship verification datasets work as
+they are.
+
+`compare` reads the `evaluation.json` of each given directory and prints one row per run (named after the directory,
+or its parent for `runs/<name>/evaluation`), best first by `--sort-by` (default `test_overall`). `--measure` (repeatable)
+chooses the columns, `--format` is `text`, `markdown` or `csv`. It warns if the runs were evaluated on different
+numbers of pairs: only compare runs on the same dataset. On TIRA, every run is evaluated on its own and the leaderboard
+does this comparison.
 
 `evaluate` re-runs the Impostors Method with the official settings on the impostors logged by `run`, so
 changes to the method inside a submission have no effect. `run_predictions_consistent` reports whether the
@@ -150,7 +169,7 @@ print(results[0].score, results[0].value_test, results[0].p_values)
 The image `ghcr.io/pan-webis-de/pan27-impostors-method` is tagged with the package version (`version` in
 `pyproject.toml` = `__version__` in `pan27_impostors/__init__.py`) and as `latest`. Tags are not updated
 automatically: the version tag is created by `build-docker.sh`, and `latest` only moves when you push again.
-The baseline Dockerfiles, and therefore participants' submissions, pin the version (`...:0.2.0`), so that every
+The baseline Dockerfiles, and therefore participants' submissions, pin the version (`...:0.3.1`), so that every
 submission keeps the Impostors Method it was built with.
 
 ```

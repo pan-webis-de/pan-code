@@ -8,7 +8,7 @@ However, it only checks that submissions run and write valid output, so its scor
     python3 -c 'import nltk; nltk.download("gutenberg")'
     ./build_spot_check_dataset.py .
 
-Writes pairs.jsonl (inputs, without labels) and truth.jsonl (pairs with labels). The output is deterministic for a given --seed.
+Writes pairs.jsonl (inputs, without labels) and truth.jsonl (labels, without texts; joined by the pair id). The output is deterministic for a given --seed.
 """
 import json
 import random
@@ -28,6 +28,23 @@ AUTHORS = {
     "Thornton W. Burgess": ["burgess-busterbrown.txt"],
     "Lewis Carroll": ["carroll-alice.txt"],
 }
+# genre of each book, for the pair-level "groups" of truth.jsonl (left out of a pair whose books differ in genre)
+GENRES = {
+    "austen-emma.txt": "novel", "austen-persuasion.txt": "novel", "austen-sense.txt": "novel",
+    "chesterton-ball.txt": "novel", "chesterton-brown.txt": "short stories", "chesterton-thursday.txt": "novel",
+    "edgeworth-parents.txt": "children's stories", "melville-moby_dick.txt": "novel",
+    "bryant-stories.txt": "children's stories", "burgess-busterbrown.txt": "children's stories",
+    "carroll-alice.txt": "children's stories",
+}
+
+
+def pair_groups(book_x: str, book_y: str) -> dict:
+    groups = {"dataset": "spot-check"}
+    if GENRES[book_x] == GENRES[book_y]:
+        groups["genre"] = GENRES[book_x]
+    return groups
+
+
 SAME_AUTHOR_PAIRS = ["Jane Austen"] * 4 + ["G. K. Chesterton"] * 4 + ["Maria Edgeworth", "Herman Melville"]
 N_DIFFERENT_AUTHOR_PAIRS = 10
 
@@ -93,10 +110,12 @@ def main(output_directory: Path, seed: int, min_words: int):
     with open(output_directory / "pairs.jsonl", "w", encoding="utf-8") as inputs, \
             open(output_directory / "truth.jsonl", "w", encoding="utf-8") as truth:
         for (x, y), same, authors in pairs:
-            record = {"id": new_id(), "text_ids": [x, y], "pair": [by_id[x]["text"], by_id[y]["text"]]}
+            pair_id = new_id()
+            record = {"id": pair_id, "text_ids": [x, y], "pair": [by_id[x]["text"], by_id[y]["text"]]}
             inputs.write(json.dumps(record, ensure_ascii=False) + "\n")
-            record.update(same=same, authors=authors, sources=[by_id[x]["book"], by_id[y]["book"]])
-            truth.write(json.dumps(record, ensure_ascii=False) + "\n")
+            books = [by_id[x]["book"], by_id[y]["book"]]
+            labels = {"id": pair_id, "same": same, "groups": pair_groups(*books), "authors": authors, "sources": books}
+            truth.write(json.dumps(labels, ensure_ascii=False) + "\n")
     click.echo(f"Wrote {len(pairs)} pairs ({len(texts)} texts) to {output_directory}")
 
 
