@@ -4,91 +4,73 @@
 impostors. For every text:
 
 1. **Queries:** 50 queries of 3–5 random medium-frequency words of the text.
-2. **Universe:** the top 25 documents of each query, retrieved with BM25 from a local index.
+2. **Universe:** the top 25 documents of each query, retrieved with BM25 from the search engine
+   [ChatNoir](https://www.chatnoir.eu). Documents with fewer than 300 words are skipped.
 3. **Impostors:** the 250 documents most similar to the text (space-free character 4-gram TF-IDF, min-max
    similarity) are the potential impostors, of which _n_ = 25 are drawn at random. Retrieved documents are
    truncated to the length of the text.
 
-[Koppel & Winter (2014)](https://asistdl.onlinelibrary.wiley.com/doi/pdf/10.1002/asi.22954) queried a web search
-engine. Submissions run without internet access, so this baseline searches a local
-[PyTerrier](https://pyterrier.readthedocs.io/) index instead: by default a random sample of about 100,000
-[MS MARCO](https://microsoft.github.io/msmarco/) documents (web pages, at least 300 words, the first 2,000 words
-stored), drawn from the first 1 GB of the MS MARCO document collection. The impostors are web text, so they usually
-differ from the texts in genre.
+By default, the documents are web pages from [MS MARCO](https://microsoft.github.io/msmarco/) (V1). The impostors are web
+text, so they usually differ from the texts in genre. Markup is removed and the text is mapped to ASCII, as the Impostors
+Method does anyway.
+
+**This baseline needs internet access during the run, so it cannot run on TIRA.** The queries (words of the texts) are sent
+to ChatNoir.
 
 | File | What |
 |---|---|
-| `generator.py` | The impostor generator |
-| `build_index.py` | Builds the index from a corpus |
-| `trec2jsonl.py` | Converts MS MARCO documents (TREC format) to the corpus format of `build_index.py` |
-
-## Build the index
-
-Needs Java 11+ (macOS: `brew install openjdk`, then set `JAVA_HOME`). In this directory:
-
-```
-pip install "pyterrier[java]" click
-curl -s -H "X-Ms-Version: 2019-12-12" https://msmarco.z22.web.core.windows.net/msmarcoranking/msmarco-docs.trec.gz | head -c 1000000000 | gunzip 2>/dev/null | ../.venv/bin/python trec2jsonl.py > msmarco-1gb.jsonl
-./build_index.py index        # -> index/ (about 0.5 GB)
-```
-
-The `curl` line downloads only the first 1 GB of `msmarco-docs.trec.gz` (8.5 GB) and converts its ~377,000
-documents to `msmarco-1gb.jsonl` (one `{"docno": ..., "text": ...}` per line; about 2.7 GB). `gunzip` stops at the
-cut and `trec2jsonl.py` skips the incomplete last document. `build_index.py` then indexes a deterministic random
-sample of the documents with at least 300 words (about 99,000). `index/index_info.json` records how the index was
-built, and the generator logs it with the impostors.
-
-**Other corpora:**
-
-```
-./build_index.py index --n-docs 20000                 # smaller index
-./build_index.py index --jsonl my-corpus.jsonl        # your own documents: {"docno": ..., "text": ...} per line
-./build_index.py index --dataset msmarco-document     # any ir_datasets corpus (pip install ir_datasets);
-                                                      # msmarco-document: all MS MARCO documents, 8.5 GB download
-```
+| `retrieval_based_impostor_generator.py` | The approach, `RetrievalBasedImpostorGenerator` |
+| `chatnoir_client.py` | Requests to the [ChatNoir API](https://www.chatnoir.eu/docs/api-general), with retries and a cache |
+| `test_retrieval.py` | Tests against a local stand-in for ChatNoir (`pip install -e ".[test]" && pytest`) |
 
 ## Run it locally
 
-From `clef27/impostor-generation`:
+[Request an API key](https://www.chatnoir.eu/apikey/) and set it as `CHATNOIR_KEY`. From `clef27/impostor-generation`:
 
 ```
-pip install -e impostors-method "pyterrier[java]"
-./run-local.sh baseline-retrieval-based     # -> runs/baseline-retrieval-based/{run,evaluation}
+pip install -e impostors-method -e baseline-retrieval-based
+export CHATNOIR_KEY=...
+./run-local.sh RetrievalBasedImpostorGenerator     # -> runs/RetrievalBasedImpostorGenerator/{run,evaluation}
 ```
 
-The generator takes these arguments (`--generator-args` of `impostors-method run`):
+The approach is configured with environment variables:
 
-| Argument | Default | What |
+| Variable | Default | What |
 |---|---|---|
-| `index` | `index/` next to `generator.py` | The index, i.e., the corpus the impostors come from |
-| `wmodel` | `"BM25"` | Terrier retrieval model, e.g. `"DPH"`, `"PL2"`, `"TF_IDF"`, `"DirichletLM"` |
-| `n_queries` | `50` | Queries per text |
-| `results_per_query` | `25` | Retrieved documents per query |
-| `n_potential_factor` | `10.0` | Potential impostors: _n_ × factor (Koppel & Winter: 250 / 25) |
+| `CHATNOIR_KEY` | (required) | ChatNoir API key |
+| `IMPOSTOR_INDEX` | `msmarco-document` | [ChatNoir index](https://www.chatnoir.eu/docs/api-general), i.e., the corpus the impostors come from, e.g., `cw22`, `msmarco-document-v2`; several separated by commas |
+| `IMPOSTOR_SEARCH_METHOD` | `bm25` | Retrieval model: `bm25` or `default` (ChatNoir's own) |
+| `IMPOSTOR_N_QUERIES` | `50` | Queries per text |
+| `IMPOSTOR_RESULTS_PER_QUERY` | `25` | Retrieved documents per query |
+| `IMPOSTOR_N_POTENTIAL_FACTOR` | `10.0` | Potential impostors: _n_ × factor (Koppel & Winter: 250 / 25) |
+| `IMPOSTOR_MIN_WORDS` | `300` | Skip shorter documents |
+| `IMPOSTOR_CONCURRENCY` | `4` | Parallel requests |
+| `IMPOSTOR_CACHE_DIR` | `~/.cache/pan27-chatnoir` | Directory for ChatNoir's responses |
 
-For example, another index and retrieval model:
-
-```
-impostors-method run --generator baseline-retrieval-based/generator.py \
-    --generator-args '{"index": "path/to/index", "wmodel": "DPH"}' \
-    --input spot-check-dataset/pairs.jsonl --output-directory runs/retrieval-dph/run --jobs 0
-```
-
-## Submit to TIRA (TODO)
-
-The index is copied into the Docker image, so build it before the submission. `.dockerignore` keeps the corpus
-(`*.jsonl`) out of the build. The Terrier versions are pinned in the `Dockerfile`, so the container runs without
-internet access. Note that `index/` is in `.gitignore`: check that `tira-cli` includes it in the image.
+`impostor-cli list` shows all settings. For example, another index and retrieval model:
 
 ```
-tira-cli code-submission --dry-run \
-    --path . \
-    --task impostor-generation-panclef-2027 \
-    --dataset spot-check-dataset-20270101-training \
-    --command 'impostors-method run --generator /generator.py --input $inputDataset --output-directory $outputDir --jobs 0'
+IMPOSTOR_INDEX=cw22 IMPOSTOR_SEARCH_METHOD=default \
+    impostor-cli run RetrievalBasedImpostorGenerator spot-check-dataset runs/retrieval-cw22/run
 ```
 
-See `../baseline-random-words/README.md` for details on the format and the submission.
+## Requests and the cache
+
+- One text needs 50 searches and up to 1,250 full texts (one request each), so mind the request budget of your API key.
+  Try it with fewer first, e.g., `IMPOSTOR_N_QUERIES=5`.
+- Rate limits, server errors and dropped connections are retried (`IMPOSTOR_MAX_ATTEMPTS`, `IMPOSTOR_TIMEOUT` in
+  seconds). Documents that ChatNoir does not have (HTTP 404) are skipped.
+- If a request still fails, the run stops. **Run the same command again to continue**: all responses so far are in the
+  cache. A repeated run returns the same impostors without any requests, even if ChatNoir's index has changed; delete the
+  cache to retrieve anew. With cached responses, the logged time per text is not the time that the retrieval needed.
+
+## Docker
+
+```
+docker build -t pan27-retrieval .
+docker run --rm -e CHATNOIR_KEY -v "$PWD/runs:/runs" pan27-retrieval \
+    impostor-cli run RetrievalBasedImpostorGenerator /spot-check-dataset /runs/retrieval/run
+```
 
 ## References
 

@@ -1,0 +1,2 @@
+pan27-impostors-method>=0.4.0
+minima-llm>=0.2.8,<0.3

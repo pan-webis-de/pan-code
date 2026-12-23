@@ -26,70 +26,75 @@ If they are too easy to tell apart from the texts (e.g., off-topic or of another
 round even when another author wrote it; if they are too close to the texts (e.g., copies), B never wins.
 
 ## PAN Impostor Generation Task
-In this task, **you build the impostor generator**; the Impostors Method itself is fixed and the same for everyone.
-Your generator receives a text and returns _n_ impostors per text.
-
-Impostors are not precomputed. Your generator is a Python class that is plugged into the Impostors Method
-implementation (`impostors-method/`), which calls it on the spot whenever it needs impostors for a text:
+In this task, **you build the impostor generator** (your *approach*); the Impostors Method itself is fixed and the same
+for everyone. An approach is a Python class that receives one text and returns _n_ impostors for it:
 
 ```python
 from pan27_impostors import ImpostorGenerator
 
-class MyGenerator(ImpostorGenerator):
-    def fit(self, collection):                     # optional: all texts of the dataset (id -> text), called once
-        ...
-
-    def generate(self, text, n, text_id=None):     # called once per text, on the spot
-        return [...]                               # n impostor documents
+class MyLLMApproach(ImpostorGenerator):
+    def generate(self, text, n):     # one text, never the other text of the pair
+        return [...]                 # n impostor documents
 ```
 
-We run the Impostors Method with your generator on pairs of texts and evaluate the authorship decisions.
+Your approach is a small pip-installable package. Once it is installed, it is available by its class name:
 
 ```
-pairs.jsonl ──► Impostors Method ──── text ───► your generator
-                       ▲                              │
-                       └────────── n impostors ───────┘
-                       │
-                       ├──► predictions.jsonl ──► evaluation (truth.jsonl)
-                       └──► impostors.jsonl   (log of all generated impostors)
+impostor-cli run MyLLMApproach INPUT OUTPUT      # INPUT: pairs.jsonl, OUTPUT: impostors are saved here
+impostor-cli evaluate INPUT OUTPUT               # INPUT: pairs, truth and impostors, OUTPUT: predictions and measures
+```
+
+```
+                 impostor-cli run                               impostor-cli evaluate
+pairs.jsonl ──► single texts ──► your approach ──► impostors ──► (1) Impostors Method ──► predictions
+                (pairs are                                           + pairs.jsonl             │
+                 taken apart)                                                                  ▼
+                                                    truth.jsonl ─────────────────────► (2) metrics ──► measures
 ```
 
 ## Directory overview
 
 | Directory | What |
 |---|---|
-| `impostors-method/` | Reference Impostors Method + evaluator (pip-installable; also the TIRA evaluator image) |
+| `impostors-method/` | `impostor-cli`: base classes for approaches, Impostors Method + evaluator (pip-installable; also the TIRA evaluator image) |
 | `baseline-random-words/` | Lower-bound baseline: random English words. **Minimal example for your submission.** |
 | `baseline-in-domain/` | In-domain impostors: most similar other texts of the dataset ([Koppel & Winter, 2014](https://asistdl.onlinelibrary.wiley.com/doi/pdf/10.1002/asi.22954)) |
-| `baseline-retrieval-based/` | Retrieved impostors: search (default BM25) with medium-frequency words in a local index (default: [MS MARCO](https://microsoft.github.io/msmarco/) sample; [Koppel & Winter, 2014](https://asistdl.onlinelibrary.wiley.com/doi/pdf/10.1002/asi.22954)) |
+| `baseline-retrieval-based/` | Retrieved impostors: search (default BM25) with medium-frequency words in [ChatNoir](https://www.chatnoir.eu) (default: [MS MARCO](https://microsoft.github.io/msmarco/) documents; needs an API key and internet access, so it cannot run on TIRA; [Koppel & Winter, 2014](https://asistdl.onlinelibrary.wiley.com/doi/pdf/10.1002/asi.22954)) |
 | `baseline-llm-paraphrase/` | LLM paraphrases of the text as impostors ([Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct), GPU) |
+| `baseline-llm-huggingface/` | The same paraphrases from any Hugging Face chat model that you serve yourself (`transformers serve`, vLLM; GPU) |
+| `baseline-llm-api/` | The same paraphrases, prompted from a hosted LLM through an OpenAI-compatible API (default: OpenAI; needs an API key and internet access, so it cannot run on TIRA) |
 | `spot-check-dataset/` | Tiny public-domain dataset that TIRA uses to check that submissions run |
-| `run-local.sh` | Runs a generator with the Impostors Method and evaluates the result locally |
+| `SUBMISSION.md` | How to build, run, evaluate and submit your own approach |
+| `run-local.sh` | Runs an installed approach and evaluates the result locally |
 
-Every baseline is a self-contained directory with its own `Dockerfile`, because [TIRA](https://www.tira.io) builds each submission
-from one directory into a container that runs without internet access. All of them build on the base image
-`ghcr.io/pan-webis-de/pan27-impostors-method` (the Impostors Method + the spot-check data at `/spot-check-dataset`),
-pinned to a version (e.g. `:0.3.1`).
+Every baseline is a self-contained, pip-installable package with its own `pyproject.toml` and `Dockerfile`, because [TIRA](https://www.tira.io) builds each submission
+from one directory into a container. All of them build on the base image
+`ghcr.io/pan-webis-de/pan27-impostors-method` (`impostor-cli` + the spot-check data at `/spot-check-dataset`),
+pinned to a version (e.g., `:0.4.0`).
 
 ## Quickstart
 
 ```
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e impostors-method wordfreq
-./run-local.sh baseline-random-words spot-check-dataset
+pip install -e impostors-method -e baseline-random-words
+impostor-cli list                                                             # installed approaches
+impostor-cli run RandomWordsImpostorGenerator spot-check-dataset runs/random/run
+impostor-cli evaluate spot-check-dataset runs/random/evaluation --impostors runs/random/run --jobs 0
 ```
 
+`./run-local.sh RandomWordsImpostorGenerator` does the last two steps in one go. These are the two steps that TIRA runs:
+`run` in your submission's container and `evaluate` in the evaluator container. Run your approach on the training data
+from Zenodo the same way: `./run-local.sh MyLLMApproach path/to/train`.
+
+Everything specific to an approach is set with environment variables, e.g., `IMPOSTOR_SEED=1 impostor-cli run …`;
+`impostor-cli list` shows them. Approaches that use a collection of texts need its path:
+`IMPOSTOR_COLLECTION=spot-check-dataset ./run-local.sh InDomainImpostorGenerator`.
+
+To write your own approach, follow [Build your own approach](SUBMISSION.md#build-your-own-approach).
 To develop in the same environment that TIRA runs, open a baseline directory as a DevContainer (see
-`baseline-random-words/README.md`).
-
-Run your generator on the training data from Zenodo the same way:
-`./run-local.sh my-generator path/to/train`.
-
-`run-local.sh` runs both steps that TIRA runs: (1) the Impostors Method with your generator (`impostors-method run`,
-your submission's container) and (2) the evaluation against `truth.jsonl` (`impostors-method evaluate`, the evaluator
-container). You can evaluate on the spot-check and training data yourself, also with Docker; only the test labels stay
-hidden on TIRA. See [Evaluate your run](baseline-random-words/README.md#evaluate-your-run).
-To compare your runs with the baselines on the same dataset: `impostors-method compare runs/*/evaluation`.
+[Run it locally](SUBMISSION.md#run-it-locally)). You can evaluate on the spot-check and training data yourself, also with Docker;
+only the test labels stay hidden on TIRA. See [Evaluate your run](SUBMISSION.md#evaluate-your-run).
+To compare your runs with the baselines on the same dataset: `impostor-cli compare runs/*/evaluation`.
 
 ## Data formats
 
@@ -108,32 +113,46 @@ To compare your runs with the baselines on the same dataset: `impostors-method c
 `groups` holds what both texts of a pair share (dataset, topic, genre, …); the evaluation also reports the measures
 per value of each of these fields (`--group-by`), with pairs that lack a field under `"no entry"`.
 
-**Output** of a run (written by `impostors-method run`, not by your code):
+**Impostors**, the output of `impostor-cli run` (written by the framework, not by your code):
 
-- `predictions.jsonl`: per pair the score, both decisions and the p-values,
-- `impostors.jsonl`: every impostor your generator returned, one line per text:
+- `impostors.jsonl.gz`: every impostor your approach returned, one line per text (gzip-compressed; read it with
+  `zcat` or `gzip.open`):
 
   ```
-  {"id": "<text id>", "text_sha256": "…", "generator": "MyGenerator", "generator_args": {…}, "n": 25,
-   "metadata": {…}, "seconds": 1.2, "impostors": ["…", …]}
+  {"id": "<text id>", "text_sha256": "…", "generator": "MyLLMApproach", "generator_args": {…}, "n": 25,
+   "metadata": {…}, "seconds": 1.2, "impostors": ["…", …], "impostor_ids": ["…", …]}
   ```
 
-  `metadata` is whatever your generator's `describe()` returns (e.g., model and decoding settings); `seconds`
-  is the time your generator took for this text (measured automatically).
-- `config.json`: the settings of the run, its `total_seconds` and the time of your generator's `fit` (`fit_seconds`).
+  `metadata` is whatever your approach's `describe()` returns (e.g., model and decoding settings); `seconds`
+  is the time your approach took for this text (measured automatically). `impostor_ids` holds one id per impostor, in
+  the same order: a hash of the generator, its arguments, the text id, the position and the impostor.
+- `config.json`: the settings of the run, what the approach gets to see (`sees`), its `total_seconds` and the time of
+  `fit` (`fit_seconds`).
+
+**Evaluation**, the output of `impostor-cli evaluate`:
+
+- `predictions.jsonl`: per pair the score, both decisions, the p-values and the ids of the impostors that were
+  used or dropped (step 1),
+- `evaluation.json` and `evaluation.prototext`: the measures (step 2),
+- `config.json`: the method, its hyperparameters and the metrics.
 
 ## Rules for impostors
 
-- Your generator returns exactly _n_ impostors per text (strings); otherwise the run stops with an
+- Your approach returns exactly _n_ impostors per text (strings); otherwise the run stops with an
   `ImpostorGenerationError` that names the text.
 - An impostor must be a text of its own. Impostors that are near-copies of either text in the pair (more
   than 50% shared word 5-grams), duplicates, or empty strings are dropped before verification. Too few valid
   impostors leave the pair unanswered.
-- `generate` receives only one text. Impostors for a text must be generated without looking at the other text of the same pair.
-- You may use the texts of the dataset as a whole (passed to `fit`), any data or models that you bundle into your Docker
-  image, and models that TIRA mounts (`--mount-hf-model`). There is no internet access during the run.
-- The official evaluation re-runs the fixed Impostors Method on the logged impostors (`impostors.jsonl`), so
-  only the impostors influence the scores.
+- **Impostors for a text must be generated without looking at the other text of the same pair.** `generate` receives
+  only one text, and its signature is fixed. The base class you extend states what your approach sees:
+  - `ImpostorGenerator`: one text at a time, nothing else.
+  - `CollectionImpostorGenerator`: additionally a collection of in-domain texts (`fit`), without any pairing. Its path is
+    set with the environment variable `IMPOSTOR_COLLECTION`; it may be the dataset itself.
+- Do not read the input files yourself or try to find out which texts form a pair.
+- You may use any data or models that you bundle into your Docker image, and models that TIRA mounts
+  (`--mount-hf-model`).
+- Only the impostors influence the scores: the evaluation runs the fixed Impostors Method on `impostors.jsonl.gz` in a
+  separate container, without your code.
 
 ## Evaluation
 
@@ -150,12 +169,12 @@ decisions, plus the PAN mean (`*_overall`) and diagnostics on the impostors. See
 
 ## Submission (TODO)
 
-See `baseline-random-words/README.md`. In short:
+See [Submit to TIRA](SUBMISSION.md#submit-to-tira-todo). In short:
 
 ```
 tira-cli code-submission --dry-run --path . --task impostor-generation-panclef-2027 \
     --dataset spot-check-dataset-20270101-training \
-    --command 'impostors-method run --generator /generator.py --input $inputDataset --output-directory $outputDir --jobs 0'
+    --command 'impostor-cli run MyLLMApproach $inputDataset $outputDir'
 ```
 
 ## References

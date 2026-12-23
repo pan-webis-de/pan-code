@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pan27-baseline-retrieval-based"
+version = "0.1.0"
+description = "Retrieval-based baseline (Koppel & Winter, 2014) for the PAN'27 Impostor Generation task."
+requires-python = ">=3.10"
+dynamic = ["dependencies"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+# The name of the approach (= its class name) for: impostor-cli run RetrievalBasedImpostorGenerator INPUT OUTPUT
+[project.entry-points."pan27_impostors.approaches"]
+RetrievalBasedImpostorGenerator = "retrieval_based_impostor_generator:RetrievalBasedImpostorGenerator"
+
+[tool.setuptools]
+py-modules = ["retrieval_based_impostor_generator", "chatnoir_client"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }

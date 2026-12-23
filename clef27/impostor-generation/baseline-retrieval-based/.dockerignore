@@ -1,3 +1,4 @@
-# Keep the build context small: only the index, generator.py and requirements.txt go into the image
+# Only code goes into the build context
 *.jsonl
+index/
 **/__pycache__
