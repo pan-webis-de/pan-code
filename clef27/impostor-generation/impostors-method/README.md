@@ -1,46 +1,102 @@
-# Impostors Method and Evaluator for PAN'27 Impostor Generation
+# impostor-cli: Base Classes, Impostors Method and Evaluator for PAN'27 Impostor Generation
 
-This package contains the reference **Impostors Method** ([Koppel & Winter, 2014](https://asistdl.onlinelibrary.wiley.com/doi/epdf/10.1002/asi.22954)), the **interface for impostor
-generators**, and the **evaluator** of the task. All submissions use the same, fixed method; only the impostor
-generator differs.
+This package contains the **base classes for approaches** (impostor generators), the command line interface
+**`impostor-cli`**, the reference **Impostors Method** ([Koppel & Winter, 2014](https://asistdl.onlinelibrary.wiley.com/doi/epdf/10.1002/asi.22954)), and the **evaluator** of the task. All submissions
+use the same, fixed method; only the approach differs.
 
-Participants run their generator through it, locally (`pip install -e .`) or in Docker: the image
-`ghcr.io/pan-webis-de/pan27-impostors-method` contains this package and the spot-check data at
-`/spot-check-dataset`; submissions build on it, and [TIRA](https://www.tira.io) uses it as the evaluator.
+It is used locally (`pip install -e .`) or in Docker: the image `ghcr.io/pan-webis-de/pan27-impostors-method` contains
+this package and the spot-check data at `/spot-check-dataset`; submissions build on it, and [TIRA](https://www.tira.io)
+uses it as the evaluator.
 
 ```
 pip install -e .          # from this directory
-impostors-method --help
+impostor-cli --help
 ```
 
-## Plugging in a generator
+| Module | What | Who changes it |
+|---|---|---|
+| `generator.py` | `ImpostorGenerator`, `CollectionImpostorGenerator`: what an approach is and what it sees | participants extend it |
+| `generation.py` | takes the pairs apart and calls the approach with one text at a time | nobody |
+| `features.py` | features, `minmax_similarity`, `sample_most_similar`: shared by the method and the baselines | nobody (approaches may import it) |
+| `method.py` | step 1: `VerificationMethod`, `ImpostorsMethod` | organizers |
+| `metrics.py` | step 2: `Metric` and the PAN measures | organizers |
+| `evaluator.py` | `Evaluator`: runs both steps | nobody |
+| `settings.py` | environment variables → parameters of approaches and methods | nobody |
+| `registry.py` | finds approaches, methods and metrics in all installed packages | nobody |
+
+## Approaches
 
 ```python
 from pan27_impostors import ImpostorGenerator
 
-class MyGenerator(ImpostorGenerator):
-    def __init__(self, seed: int = 42):            # constructor arguments: --generator-args '{"seed": 1}'
-        super().__init__(seed=seed)                # provides self.rng (numpy Generator)
+class MyLLMApproach(ImpostorGenerator):
+    def __init__(self, temperature: float = 1.0, seed: int = 42):   # optional; IMPOSTOR_TEMPERATURE, IMPOSTOR_SEED
+        super().__init__(seed=seed)                                 # provides self.rng (numpy Generator)
 
-    def fit(self, collection):                     # optional: all texts of the dataset (id -> text), called once
-        ...
+    def generate(self, text, n):                                    # required, called once per text
+        return [...]                                                # n impostor documents
 
-    def generate(self, text, n, text_id=None):     # called on the spot, once per text
-        return [...]                               # n impostor documents
-
-    def describe(self):                            # optional: metadata logged with the impostors
+    def describe(self):                                             # optional: metadata logged with the impostors
         return {"model": "…"}
 ```
 
-`ImpostorGenerator` is an abstract base class: `generate` is required (a subclass without it cannot be
-instantiated), `fit` and `describe` are optional. The method calls `generator(text, n, text_id)`, which runs
-`generate` and raises `ImpostorGenerationError` if the result is not a list of exactly `n` strings. Raise
-`ImpostorGenerationError` yourself if your generator cannot produce impostors for a text.
+**The base class states what an approach gets to see:**
 
-`impostors-method run --generator path/to/generator.py` loads the class (`file.py:ClassName` if the file
-defines more than one), calls `fit` with all texts of the pairs, and then, pair by pair, calls `generate` for
-every text it has no impostors for yet. Generation runs in the main process (so a GPU model is loaded once);
-the scoring runs in parallel with `--jobs`.
+| Base class | `generate(text, n)` | `fit(collection)` |
+|---|---|---|
+| `ImpostorGenerator` | one text | – |
+| `CollectionImpostorGenerator` | one text | the distinct texts at `IMPOSTOR_COLLECTION`, without ids and in an order unrelated to any pairs |
+
+**Everything specific to an approach is an environment variable**, one per constructor parameter: `IMPOSTOR_` + its name
+in upper case. The value is converted to the parameter's annotated type; `impostor-cli list` shows all variables with their
+defaults. The variables that are set are logged as `generator_args` (parameters whose name contains `key`, `token`, `secret`
+or `password` are hidden). A variable that the approach does not know only causes a warning.
+
+`IMPOSTOR_COLLECTION` is required by every `CollectionImpostorGenerator`: a `.jsonl` file (optionally gzip-compressed) with a `"text"` or a
+`"pair"` of texts per line, or a directory with `pairs.jsonl`, so it can be the dataset itself or, e.g., the training data.
+`config.json` logs the path and how many texts of the collection also occur in the input.
+
+An approach becomes available by its class name when its package names it in `pyproject.toml` (complete example:
+[`../baseline-random-words`](../baseline-random-words)):
+
+```toml
+[project.entry-points."pan27_impostors.approaches"]
+MyLLMApproach = "my_llm_approach:MyLLMApproach"
+```
+
+### Checking the rules (organizers)
+
+Enforced by the framework (`RuleViolation`, when the class is defined and again before it runs):
+
+- `generate` has exactly the parameters `text` and `n`, so an approach cannot ask for the other text, a pair id or a text id.
+- Using a collection of texts must be declared by extending `CollectionImpostorGenerator`; `fit` on any other approach is
+  an error. `impostor-cli list` shows for every installed approach what it sees, and `run` logs it in `config.json`.
+- Methods marked `@final` (`__call__`, `sees`) cannot be overridden.
+- The order of the `generate` calls and of the collection depends only on the texts, so it does not reveal the pairs.
+
+**Python cannot enforce everything**, because the approach runs in the same process. Check in the code of a submission
+that it does not
+
+- read the input file (`$inputDataset`) or inspect `sys.argv` or the call stack,
+- keep earlier texts between `generate` calls to look for the partner of a text, or
+- (`CollectionImpostorGenerator`) try to work out which text of the collection is the partner. If the collection is the
+  dataset itself, it contains the partner, but nothing marks it; if it is returned as an impostor, it is dropped as a
+  near-copy. With a collection from elsewhere (`texts_also_in_input: 0` in `config.json`), the partner is never seen.
+
+### Combining all approaches (organizers)
+
+Approaches are ordinary packages, so all submissions can be installed side by side:
+
+```
+pip install -e impostors-method path/to/team-a path/to/team-b …
+impostor-cli list
+for approach in TeamAApproach TeamBApproach; do ./run-local.sh $approach path/to/dataset; done
+impostor-cli compare runs/*/evaluation
+```
+
+Class names and package names must be unique (`run` reports an approach name that several packages use). If two approaches
+need conflicting versions of a dependency, use one environment (or their Docker images) each; the outputs have the same
+format. In Python: `load_approach("TeamAApproach", seed=1)("Some text …", n=25)`.
 
 ## How a pair is verified
 
@@ -68,7 +124,7 @@ dropped if it is
 - an exact duplicate of another impostor of the same text, or
 - a near-copy of either text of the pair: more than 50% of its word 5-grams occur in that text.
 
-A direction with fewer than 2 valid impostors (`--min-valid-impostors`) cannot be tested; if either direction cannot be tested, the pair
+A direction with fewer than `IMPOSTOR_METHOD_MIN_VALID_IMPOSTORS` valid impostors cannot be tested; if either direction cannot be tested, the pair
 stays unanswered (both decisions 0.5).
 
 Why: an impostor that copies the text itself or its partner text would decide the pair by itself (it forces
@@ -76,80 +132,110 @@ a different-author decision) instead of acting as a plausible alternative author
 
 ## Fixed settings
 
-These are the defaults, and the task uses them. Every setting is a CLI option, so you can experiment with
-other values locally.
+These are the defaults, and the task uses them. All except the number of impostors are hyperparameters of
+`ImpostorsMethod`: change them locally with `IMPOSTOR_METHOD_<NAME>`, e.g., `IMPOSTOR_METHOD_ROUNDS=50 impostor-cli evaluate …`. The separate
+prefix keeps the settings of an approach from changing the evaluation.
 
-| Option | Default | Note |
+| Hyperparameter | Default | Note |
 |---|---|---|
-| `--n-impostors` | 25 | impostors per text ([Koppel & Winter, 2014](https://asistdl.onlinelibrary.wiley.com/doi/epdf/10.1002/asi.22954)) |
-| `--rounds` | 100 | |
-| `--portion-delete` | 0.5 | share of features removed per round |
-| `--top-n` | 100000 | most frequent char n-grams |
-| `--ngram-n` | 4 | character n-gram length |
-| `--min-tokens` | 500 | shorter texts are bootstrapped to 500 tokens ([Bevendorff et al., 2019](https://aclanthology.org/N19-1068/)); 0 turns it off |
-| `--alpha` | 0.05 | family-wise over both directions |
-| `--threshold` | 0.1 | for `value_threshold` |
-| `--disagreement` | unanswered | or `different`: what the test decides when the directions disagree |
-| `--max-containment` | 0.5 | validity rule |
-| `--min-valid-impostors` | 2 | fewer valid impostors after the validity rule: the direction cannot be tested |
-| `--seed` | 42 | results are deterministic per pair |
+| `--n-impostors` (option of `run` and `evaluate`) | 25 | impostors per text ([Koppel & Winter, 2014](https://asistdl.onlinelibrary.wiley.com/doi/epdf/10.1002/asi.22954)); `evaluate` rejects any other number |
+| `rounds` | 100 | |
+| `portion_delete` | 0.5 | share of features removed per round |
+| `top_n` | 100000 | most frequent char n-grams |
+| `ngram_n` | 4 | character n-gram length |
+| `min_tokens` | 500 | shorter texts are bootstrapped to 500 tokens ([Bevendorff et al., 2019](https://aclanthology.org/N19-1068/)); 0 turns it off |
+| `alpha` | 0.05 | family-wise over both directions |
+| `threshold` | 0.1 | for `value_threshold` |
+| `disagreement` | `"unanswered"` | or `"different"`: what the test decides when the directions disagree |
+| `max_containment` | 0.5 | validity rule |
+| `min_valid_impostors` | `IMPOSTOR_METHOD_MIN_VALID_IMPOSTORS` | default: see `impostor-cli list`; fewer valid impostors after the validity rule: the direction cannot be tested |
+| `seed` | 42 | results are deterministic per pair |
 
 ## Commands
 
 ```
-# Run the Impostors Method with a generator: writes predictions.jsonl, impostors.jsonl, config.json
-impostors-method run --generator generator.py --input pairs.jsonl --output-directory run/ --jobs 0
+# Installed approaches (and what each one sees), methods and metrics
+impostor-cli list
 
-# Evaluate a run (what TIRA does): re-runs the method on run/impostors.jsonl, writes evaluation.json/.prototext
-impostors-method evaluate --pairs pairs.jsonl --truth truth.jsonl --run run/ --output-directory evaluation/ --jobs 0
+# Generate impostors with an approach: writes impostors.jsonl.gz and config.json
+IMPOSTOR_TEMPERATURE=0.7 impostor-cli run MyLLMApproach dataset/ run/
 
-# Compare several evaluated runs (e.g., your generator and the baselines) in one table
-impostors-method compare runs/*/evaluation --format markdown
+# Evaluate the impostors: writes predictions.jsonl, evaluation.json, evaluation.prototext and config.json
+impostor-cli evaluate INPUT evaluation/ --jobs 0
+
+# Compare several evaluated runs (e.g., your approach and the baselines) in one table
+impostor-cli compare runs/*/evaluation --format markdown
 
 # Choose a threshold on labelled data (e.g., the training set) for the traditional variant
-impostors-method tune-threshold --truth truth.jsonl --predictions run/predictions.jsonl --objective accuracy
+impostor-cli tune-threshold --truth truth.jsonl --predictions evaluation/predictions.jsonl --objective accuracy
 ```
 
-All input files (`pairs.jsonl`, `truth.jsonl`, `impostors.jsonl`) may be gzip-compressed, recognised by their content,
-not their name: `pairs.jsonl.gz` as published on Zenodo works, and so does a compressed file stored as `pairs.jsonl`.
+The `INPUT` of `evaluate` is one of
+
+- a directory with `pairs.jsonl`, `truth.jsonl` and `impostors.jsonl.gz`,
+- a `.json` file with their paths (relative to that file):
+  `{"pairs": "dataset/pairs.jsonl", "truth": "dataset/truth.jsonl", "impostors": "run/impostors.jsonl.gz"}`, or
+- either of these with `--pairs`, `--truth` or `--impostors` for what is elsewhere. TIRA keeps the dataset and the run
+  apart: `impostor-cli evaluate $inputDataset $outputDir --impostors $inputRun`.
+
+All input files may be gzip-compressed, recognised by their content, not their name: `pairs.jsonl.gz` as published on
+Zenodo works, and so does a compressed file stored as `pairs.jsonl`.
 
 `pairs.jsonl` lines look like `{"id", "text_ids": [a, b], "pair": [text_a, text_b]}`; `truth.jsonl` holds the labels
-only, `{"id", "same", ...}`, and `evaluate` joins both by `id` (both must contain the same pairs). `--pairs` defaults to a
-`pairs.jsonl` next to the truth file.
+only, `{"id", "same", ...}`, and `evaluate` joins both by `id` (both must contain the same pairs). `text_ids` is
+optional, so earlier PAN authorship verification datasets work as they are.
 
 `truth.jsonl` may contain a pair-level `"groups": {"dataset": "blog", "topic": "…", …}`. `evaluate --group-by topic`
 (repeatable; `--group-by all` for every field that occurs) adds the measures per value under `"groups"` in
-`evaluation.json`, e.g. `groups.topic.Technology.auc`; pairs without the field are reported under `"no entry"`. The
-grouped measures are not written to `evaluation.prototext`, so the TIRA leaderboard keeps the overall measures. `text_ids` is optional, so earlier PAN authorship verification datasets work as
-they are.
+`evaluation.json`, e.g., `groups.topic.Technology.auc`; pairs without the field are reported under `"no entry"`. The
+grouped measures are not written to `evaluation.prototext`, so the TIRA leaderboard keeps the overall measures.
 
 `compare` reads the `evaluation.json` of each given directory and prints one row per run (named after the directory,
 or its parent for `runs/<name>/evaluation`), best first by `--sort-by` (default `test_overall`). `--measure` (repeatable)
 chooses the columns, `--format` is `text`, `markdown` or `csv`. It warns if the runs were evaluated on different
-numbers of pairs: only compare runs on the same dataset. On TIRA, every run is evaluated on its own and the leaderboard
-does this comparison.
+numbers of pairs: only compare runs on the same dataset.
 
-`evaluate` re-runs the Impostors Method with the official settings on the impostors logged by `run`, so
-changes to the method inside a submission have no effect. `run_predictions_consistent` reports whether the
-run's own predictions.jsonl matches the re-run (if not, the run used other settings or a modified method;
-the score is unaffected), `logged_text_hashes_consistent` whether the logged
-`text_sha256` values match the evaluated texts (if not, impostors were generated for other texts with the same
-ids, e.g., another dataset version).
+`logged_text_hashes_consistent` in `evaluation.json` reports whether the logged `text_sha256` values match the evaluated
+texts (if not, impostors were generated for other texts with the same ids, e.g., another dataset version).
 
-Each line of impostors.jsonl records the text id, `text_sha256`, the generator class, its arguments, `n`,
-the generator's `describe()` metadata, the generation time in `seconds` (measured by the base class around
-each `generate` call) and the impostors.
+`predictions.jsonl` lists for each pair the ids of the impostors that were used (`impostors_used`, per text) and dropped
+(`impostors_dropped`, per text and reason). They refer to `impostor_ids` in `impostors.jsonl.gz`, whose lines also name
+the generator and its arguments, so the impostors of several runs can be merged into one table and joined by id.
 
-From Python:
+## Changing the evaluator
+
+The evaluator has two independent steps, and each can be exchanged:
+
+| Step | Input → output | Interface | Command line |
+|---|---|---|---|
+| 1. predict | pairs + impostors → predictions (no labels) | `VerificationMethod` | `--method NAME`, `IMPOSTOR_METHOD_*` |
+| 2. score | predictions + truth → measures (no texts) | `Metric` | `--metric NAME` (repeatable), `--group-by` |
 
 ```python
-from pan27_impostors import ImpostorsMethod, ImpostorsMethodConfig, load_generator
+from dataclasses import dataclass
+from pan27_impostors import DecisionMetric, EvaluationData, Evaluator, Prediction, VerificationMethod
 
-method = ImpostorsMethod(ImpostorsMethodConfig())
-generator = load_generator("generator.py")
-results, impostors = method.verify(pairs, texts, generator)   # texts: id -> text
-print(results[0].score, results[0].value_test, results[0].p_values)
+@dataclass(frozen=True)
+class MyMethod(VerificationMethod):          # hyperparameters are fields; they are logged automatically
+    rounds: int = 100
+
+    def verify_pair(self, pair, impostors_x, impostors_y):
+        return Prediction(pair.id, score=0.7, decisions={"my_rule": 1.0})
+
+class ErrorRate(DecisionMetric):             # reported per decision rule: my_rule_error_rate
+    key = "error_rate"
+
+    def measure(self, truth, decisions):
+        return float((truth != decisions).mean())
+
+data = EvaluationData.load("dataset/", impostors="run/")
+evaluator = Evaluator(MyMethod(rounds=50), [ErrorRate()])
+predictions = evaluator.predict(data.pairs, data.impostors)
+print(evaluator.score(predictions, data.truth))
 ```
+
+To use them on the command line, register them like an approach, under `pan27_impostors.methods` and
+`pan27_impostors.metrics` (see `pyproject.toml`), and run `pip install -e .` again. Tests: `pip install -e ".[test]" && pytest`.
 
 ## Measures
 
@@ -161,16 +247,16 @@ print(results[0].score, results[0].value_test, results[0].p_values)
 | `{test,threshold}_coverage` | share of answered pairs |
 | `{test,threshold}_overall` | mean of AUC, c@1, F0.5u, F1 and Brier (as in PAN AV) |
 | `share_impostors_dropped`, `pairs_without_valid_impostors`, `median_impostor_length_ratio` | diagnostics of the impostors |
-| `mean_generation_seconds_per_text` | efficiency of the generator (from impostors.jsonl) |
-| `run_predictions_consistent`, `logged_text_hashes_consistent` | integrity checks of the run |
+| `mean_generation_seconds_per_text` | efficiency of the generator (from impostors.jsonl.gz) |
+| `logged_text_hashes_consistent` | integrity check of the run |
 
 ## Docker (organizers)
 
 The image `ghcr.io/pan-webis-de/pan27-impostors-method` is tagged with the package version (`version` in
 `pyproject.toml` = `__version__` in `pan27_impostors/__init__.py`) and as `latest`. Tags are not updated
 automatically: the version tag is created by `build-docker.sh`, and `latest` only moves when you push again.
-The baseline Dockerfiles, and therefore participants' submissions, pin the version (`...:0.3.1`), so that every
-submission keeps the Impostors Method it was built with.
+The baseline Dockerfiles, and therefore participants' submissions, pin the version (`...:0.4.0`), so that every
+submission keeps the version it was built with.
 
 ```
 ./build-docker.sh                 # local build for this machine (tags :<version> and :latest), no push

@@ -1,13 +1,20 @@
-"""Reference implementation of the Impostors Method for the PAN'27 Impostor Generation task.
+"""Impostor Generation at PAN'27: base classes for approaches, the runner, and the evaluator.
 
-The method is fixed for all participants; participants plug in their own ImpostorGenerator.
+Participants extend ``ImpostorGenerator`` (or ``CollectionImpostorGenerator``); everything else is fixed by the task.
 """
-from pan27_impostors.generator import ImpostorGenerationError, ImpostorGenerator, load_generator
-from pan27_impostors.method import ImpostorsMethod, ImpostorsMethodConfig, PairResult
-from pan27_impostors.metrics import evaluate_predictions
+from pan27_impostors.evaluator import EvaluationData, Evaluator
+from pan27_impostors.generation import generate_impostors
+from pan27_impostors.generator import (
+    CollectionImpostorGenerator, ImpostorGenerationError, ImpostorGenerator, RuleViolation, check_rules,
+)
+from pan27_impostors.method import ImpostorsMethod, Prediction, TextPair, VerificationMethod
+from pan27_impostors.metrics import DecisionMetric, Metric, ScoreMetric
+from pan27_impostors.registry import load_approach
 
 __all__ = [
-    "ImpostorGenerator", "ImpostorGenerationError", "load_generator", "ImpostorsMethod", "ImpostorsMethodConfig", "PairResult",
-    "evaluate_predictions",
+    "ImpostorGenerator", "CollectionImpostorGenerator", "ImpostorGenerationError", "RuleViolation", "check_rules",
+    "generate_impostors", "load_approach",
+    "Evaluator", "EvaluationData", "VerificationMethod", "ImpostorsMethod", "TextPair", "Prediction",
+    "Metric", "ScoreMetric", "DecisionMetric",
 ]
-__version__ = "0.3.1"
+__version__ = "0.4.0"

@@ -1,144 +1,201 @@
-"""Command line interface: ``impostors-method run | evaluate | compare | tune-threshold``."""
+"""Command line interface: ``impostor-cli run | evaluate | list | compare | tune-threshold``."""
 import json
-import logging
-import time
-from dataclasses import asdict, fields
+import os
 from pathlib import Path
+from typing import Dict, List, Type
 
 import click
 import numpy as np
 
-from pan27_impostors.generator import PrecomputedImpostors, load_generator
+from pan27_impostors import __version__
+from pan27_impostors.evaluator import EvaluationData, Evaluator
+from pan27_impostors.generation import N_IMPOSTORS, generate_impostors, load_collection
+from pan27_impostors.generator import ImpostorGenerationError, CollectionImpostorGenerator, RuleViolation
 from pan27_impostors.io import (
-    load_impostors, load_jsonl, load_labelled_pairs, load_pairs, load_truth, sha256, texts_from_pairs, write_jsonl,
-    write_prototext,
+    IMPOSTORS_FILE, impostor_id, load_jsonl, load_pairs, load_truth, write_jsonl, write_prototext,
 )
-from pan27_impostors.method import ImpostorsMethod, ImpostorsMethodConfig
-from pan27_impostors.metrics import (
-    decision_measures, evaluate_by_group, evaluate_predictions, group_fields, impostor_statistics,
+from pan27_impostors.metrics import Accuracy, CAt1, F1, F05u
+from pan27_impostors.registry import APPROACHES, METHODS, METRICS, Registry, RegistryError
+from pan27_impostors.settings import (
+    APPROACH_PREFIX, COLLECTION_VARIABLE, METHOD_PREFIX, SettingsError, from_environment, loggable, parameters,
+    unused_variables,
 )
 
-_DEFAULTS = ImpostorsMethodConfig()
+
+def _load(registry: Registry, name: str) -> Type:
+    try:
+        return registry.load(name)
+    except (RegistryError, RuleViolation) as e:
+        raise click.UsageError(str(e))
 
 
-def config_options(func):
-    """Expose every field of ImpostorsMethodConfig as a CLI option (the task fixes the defaults)."""
-    for f in reversed(fields(ImpostorsMethodConfig)):
-        default = getattr(_DEFAULTS, f.name)
-        name = "--" + f.name.replace("_", "-")
-        if isinstance(default, bool):
-            option = click.option(f"{name}/--no-{f.name.replace('_', '-')}", default=default, show_default=True)
-        elif f.name == "disagreement":
-            option = click.option(name, type=click.Choice(["unanswered", "different"]), default=default, show_default=True)
-        else:
-            option = click.option(name, type=type(default), default=default, show_default=True)
-        func = option(func)
-    return func
-
-
-def _config(kwargs) -> ImpostorsMethodConfig:
-    return ImpostorsMethodConfig(**{f.name: kwargs.pop(f.name) for f in fields(ImpostorsMethodConfig)})
+def _settings(cls: Type, prefix: str) -> Dict:
+    """The constructor arguments of ``cls`` from the environment, reported on stderr."""
+    try:
+        arguments = from_environment(cls, prefix)
+    except SettingsError as e:
+        raise click.UsageError(str(e))
+    for name, value in loggable(arguments).items():
+        click.echo(f"{prefix}{name.upper()}={value}", err=True)
+    unused = unused_variables(cls, prefix)
+    if unused:
+        click.echo(f"Warning: {cls.__name__} does not use {', '.join(unused)}.", err=True)
+    return arguments
 
 
 @click.group()
-@click.option("-v", "--verbose", is_flag=True)
-def main(verbose):
-    """Reference Impostors Method for the PAN'27 Impostor Generation task."""
-    logging.basicConfig(level=logging.INFO if verbose else logging.WARNING, format="%(levelname)s %(message)s")
+@click.version_option(__version__)
+def main():
+    """Impostor Generation at PAN'27: generate impostors with any installed approach and evaluate them."""
 
 
 @main.command()
-@click.option("--generator", "generator_spec", required=True,
-              help="Your generator: path/to/file.py[:ClassName] or package.module[:ClassName].")
-@click.option("--generator-args", default="{}", show_default=True,
-              help="JSON object with keyword arguments for the generator's constructor.")
-@click.option("--input", "input_path", type=Path, required=True, help="pairs.jsonl (or a directory containing it).")
-@click.option("--output-directory", type=Path, required=True)
-@click.option("--jobs", type=int, default=1, show_default=True,
-              help="Processes for the scoring (0 = all cores); generation always runs in the main process.")
-@config_options
-def run(generator_spec, generator_args, input_path, output_directory, jobs, **kwargs):
-    """Run the Impostors Method with your generator on all pairs.
+@click.argument("approach")
+@click.argument("input_path", metavar="INPUT", type=click.Path(exists=True, path_type=Path))
+@click.argument("output", metavar="OUTPUT", type=click.Path(file_okay=False, path_type=Path))
+@click.option("--n-impostors", type=click.IntRange(min=1), default=N_IMPOSTORS, show_default=True,
+              help="Impostors per text (the task fixes the default).")
+def run(approach, input_path, output, n_impostors):
+    """Generate impostors with APPROACH for all texts in INPUT and save them in OUTPUT.
 
-    Writes predictions.jsonl, impostors.jsonl (every impostor your generator produced) and config.json.
+    APPROACH is the class name of an installed approach (see 'impostor-cli list'), INPUT is pairs.jsonl or a directory
+    containing it. Writes impostors.jsonl.gz (one line per text) and config.json to the directory OUTPUT.
+
+    Everything specific to the approach is set with environment variables (see 'impostor-cli list'), e.g.,
+    IMPOSTOR_SEED=1. Approaches that use a collection of texts read it from the path in IMPOSTOR_COLLECTION.
     """
-    config = _config(kwargs)
-    args = json.loads(generator_args)
-    generator = load_generator(generator_spec, **args)
-    identity = {"generator": type(generator).__name__, "generator_args": args, "n": config.n_impostors}
+    cls = _load(APPROACHES, approach)
+    args = _settings(cls, APPROACH_PREFIX)
+    try:
+        pairs = load_pairs(input_path)
+        collection, collection_info = None, None
+        if issubclass(cls, CollectionImpostorGenerator):
+            path = os.environ.get(COLLECTION_VARIABLE)
+            if not path:
+                raise click.UsageError(f"{approach} uses a collection of texts: set {COLLECTION_VARIABLE} to its "
+                                       f"path, e.g., {COLLECTION_VARIABLE}={input_path} to use the dataset itself.")
+            collection = load_collection(path)
+            dataset = {text for p in pairs for text in p["pair"]}
+            collection_info = {"path": path, "texts": len(set(collection)),
+                               "texts_also_in_input": len(dataset & set(collection))}
+        generator = cls(**args)
+        records, timing = generate_impostors(generator, pairs, n_impostors, collection)
+    except (ImpostorGenerationError, FileNotFoundError) as e:
+        raise click.ClickException(str(e))
 
-    pairs = load_pairs(input_path)
-    texts = texts_from_pairs(pairs)
-    start = time.perf_counter()
-    results, impostors = ImpostorsMethod(config).verify(pairs, texts, generator, jobs=jobs)
-    total_seconds = round(time.perf_counter() - start, 3)  # fit + generation + verification
-
-    metadata = generator.describe()
-    write_jsonl([r.to_dict() for r in results], output_directory / "predictions.jsonl")
-    write_jsonl(({"id": tid, "text_sha256": sha256(texts[tid]), **identity, "metadata": metadata,
-                  "seconds": round(generator.seconds[tid], 3), "impostors": imps}
-                 for tid, imps in impostors.items()), output_directory / "impostors.jsonl")
-    with open(output_directory / "config.json", "w") as f:
-        json.dump({"generator_spec": generator_spec, **identity, "metadata": metadata, "total_seconds": total_seconds,
-                   "fit_seconds": generator.fit_seconds,
-                   **asdict(config)}, f, indent=2)
-    click.echo(f"Verified {len(results)} pairs; wrote predictions.jsonl and impostors.jsonl to {output_directory}")
+    identity = {"generator": approach, "generator_args": loggable(args), "n": n_impostors, "metadata": generator.describe()}
+    write_jsonl(({"id": r["id"], "text_sha256": r["text_sha256"], **identity, "seconds": r["seconds"],
+                  "impostors": r["impostors"],
+                  "impostor_ids": [impostor_id(approach, identity["generator_args"], r["id"], i, impostor)
+                                   for i, impostor in enumerate(r["impostors"])]} for r in records),
+                output / IMPOSTORS_FILE)
+    _write_json({**identity, "sees": generator.sees(), "collection": collection_info, **timing, "version": __version__}, output / "config.json")
+    click.echo(f"{approach} generated {n_impostors} impostors for each of {len(records)} texts: {output / IMPOSTORS_FILE}")
 
 
 @main.command()
-@click.option("--truth", type=Path, required=True, help="truth.jsonl with the labels (or a directory containing it).")
-@click.option("--pairs", "pairs_path", type=Path,
-              help="pairs.jsonl with the texts (or a directory containing it) [default: next to the truth].")
-@click.option("--run", "run_directory", type=Path, required=True,
-              help="Output directory of 'run' (with impostors.jsonl and predictions.jsonl).")
-@click.option("--output-directory", type=Path, help="Writes predictions.jsonl, evaluation.json and evaluation.prototext.")
-@click.option("--jobs", type=int, default=1, show_default=True, help="Parallel processes (0 = all cores).")
-@click.option("--group-by", "group_by", multiple=True,
+@click.argument("input_path", metavar="INPUT", type=click.Path(exists=True, path_type=Path))
+@click.argument("output", metavar="OUTPUT", type=click.Path(file_okay=False, path_type=Path))
+@click.option("--pairs", type=click.Path(exists=True, path_type=Path), help="Pairs, if not in INPUT.")
+@click.option("--truth", type=click.Path(exists=True, path_type=Path), help="Truth, if not in INPUT.")
+@click.option("--impostors", type=click.Path(exists=True, path_type=Path),
+              help="Impostors (OUTPUT of 'run'), if not in INPUT.")
+@click.option("--method", default="ImpostorsMethod", show_default=True,
+              help="Step 1: verification method; its hyperparameters are set with IMPOSTOR_METHOD_<NAME>.")
+@click.option("--metric", "metric_names", multiple=True,
+              help="Step 2: metric to compute (repeatable) [default: all measures of the task].")
+@click.option("--group-by", multiple=True,
               help="Also report the measures per value of this field of 'groups' in truth.jsonl (repeatable; 'all': "
                    "every field that occurs). Pairs without the field are reported as 'no entry'.")
-@config_options
-def evaluate(truth, pairs_path, run_directory, output_directory, jobs, group_by, **kwargs):
-    """Evaluate a run: re-run the Impostors Method on the logged impostors and compute the measures.
+@click.option("--n-impostors", type=click.IntRange(min=1), default=N_IMPOSTORS, show_default=True,
+              help="Required number of impostors per text.")
+@click.option("--jobs", type=click.IntRange(min=0), default=1, show_default=True,
+              help="Parallel processes (0 = all cores).")
+def evaluate(input_path, output, pairs, truth, impostors, method, metric_names, group_by, n_impostors, jobs):
+    """Evaluate the impostors in INPUT and save the results in OUTPUT.
 
-    Re-running with the official settings makes the scores depend only on the impostors.
+    INPUT is a directory with pairs.jsonl, truth.jsonl and impostors.jsonl.gz, or a .json file with their paths:
+    {"pairs": "...", "truth": "...", "impostors": "..."}.
+
+    \b
+    Step 1: pairs + impostors -> predictions  (--method, IMPOSTOR_METHOD_*)
+    Step 2: predictions + truth -> measures   (--metric, --group-by)
+
+    Writes predictions.jsonl, evaluation.json, evaluation.prototext and config.json to the directory OUTPUT.
     """
-    config = _config(kwargs)
-    pairs = load_labelled_pairs(truth, pairs_path)
-    if any(not isinstance(p.get("groups") or {}, dict) for p in pairs):
-        raise click.UsageError("'groups' in truth.jsonl must be an object, e.g. {\"topic\": \"…\"}.")
-    fields = group_fields(pairs) if "all" in group_by else list(dict.fromkeys(group_by))
-    texts = texts_from_pairs(pairs)
-    records = load_jsonl(Path(run_directory) / "impostors.jsonl")
-    impostors = load_impostors(records)
-    results, _ = ImpostorsMethod(config).verify(pairs, texts, PrecomputedImpostors(impostors), jobs=jobs, fit=False)
-    predictions = [r.to_dict() for r in results]
+    cls = _load(METHODS, method)
+    args = _settings(cls, METHOD_PREFIX)
+    verification_method = cls(**args)
+    metrics = [_load(METRICS, name)() for name in metric_names] or None
+    evaluator = Evaluator(verification_method, metrics)
+    try:
+        data = EvaluationData.load(input_path, pairs, truth, impostors, n_impostors)
+    except (ValueError, FileNotFoundError) as e:
+        raise click.ClickException(str(e))
 
-    evaluation = evaluate_predictions(predictions, {p["id"]: bool(p["same"]) for p in pairs})
-    evaluation.update(impostor_statistics(texts, impostors))
-    seconds = [r["seconds"] for r in records if "seconds" in r]
-    evaluation["mean_generation_seconds_per_text"] = sum(seconds) / len(seconds) if seconds else None
-    # integrity checks: impostors belong to these texts, and the run's own predictions match the re-run
-    evaluation["logged_text_hashes_consistent"] = all(
-        sha256(texts[r["id"]]) == r.get("text_sha256", sha256(texts[r["id"]])) for r in records if r["id"] in texts)
-    submitted = {p["id"]: p["score"] for p in load_jsonl(Path(run_directory) / "predictions.jsonl")}
-    evaluation["run_predictions_consistent"] = all(abs(submitted.get(p["id"], -1) - p["score"]) < 1e-9 for p in predictions)
+    predictions = evaluator.predict(data.pairs, data.impostors, jobs=jobs)  # step 1
+    impostor_ids = data.impostor_ids
+    write_jsonl([p.to_dict(impostor_ids) for p in predictions], output / "predictions.jsonl")
 
-    if fields:  # in evaluation.json only; evaluation.prototext (the TIRA leaderboard) keeps the overall measures
-        evaluation["groups"] = evaluate_by_group(predictions, pairs, fields)
-
+    evaluation = {**evaluator.score(predictions, data.truth), **data.statistics()}  # step 2
+    write_prototext(evaluation, output / "evaluation.prototext")  # the TIRA leaderboard: overall measures only
+    fields = data.group_fields if "all" in group_by else list(dict.fromkeys(group_by))
+    if fields:
+        evaluation["groups"] = evaluator.score_by_group(predictions, data.truth, fields)
+    _write_json(evaluation, output / "evaluation.json")
+    _write_json({"method": method, "method_args": verification_method.config(), "n": n_impostors,
+                 "metrics": [type(m).__name__ for m in evaluator.metrics], "version": __version__},
+                output / "config.json")
     click.echo(json.dumps(evaluation, indent=2))
-    if output_directory:
-        write_jsonl(predictions, output_directory / "predictions.jsonl")
-        overall = {k: v for k, v in evaluation.items() if k != "groups"}
-        write_prototext(overall, output_directory / "evaluation.prototext")
-        with open(output_directory / "evaluation.json", "w") as f:
-            json.dump(evaluation, f, indent=2)
+
+
+@main.command("list")
+def list_installed():
+    """List the installed approaches, methods and metrics.
+
+    Shows what each approach gets to see and the environment variables that set its parameters.
+
+    Exits with status 1 if an installed approach cannot be loaded or breaks the rules.
+    """
+    failed = False
+    click.echo("Approaches (impostor-cli run APPROACH INPUT OUTPUT):")
+    for name, entries in APPROACHES.entries().items():
+        package = ", ".join(e.dist.name for e in entries)
+        try:
+            cls = APPROACHES.load(name)
+            variables = _describe_variables(cls, APPROACH_PREFIX)
+            if issubclass(cls, CollectionImpostorGenerator):
+                variables.insert(0, f"{COLLECTION_VARIABLE} (required)")
+            status = f"sees: {cls.sees()}" + "".join(f"\n      {v}" for v in variables)
+        except Exception as e:  # an approach that cannot be imported must not hide the others
+            failed, status = True, f"ERROR: {type(e).__name__}: {e}"
+        click.echo(f"  {name}  [{package}]  {status}")
+    click.echo("Methods (impostor-cli evaluate --method METHOD):")
+    for name in METHODS.entries():
+        click.echo(f"  {name}" + "".join(f"\n      {v}" for v in _describe_variables(METHODS.load(name), METHOD_PREFIX)))
+    click.echo(f"Metrics (evaluate --metric): {', '.join(METRICS.entries())}")
+    if failed:
+        raise SystemExit(1)
+
+
+def _describe_variables(cls: Type, prefix: str) -> List[str]:
+    return [f"{variable} " + ("(required)" if p.default is p.empty else f"[default: {p.default}]")
+            for variable, p in parameters(cls, prefix).items()]
+
+
+def _write_json(content, file: Path) -> None:
+    file.parent.mkdir(parents=True, exist_ok=True)
+    with open(file, "w", encoding="utf-8") as f:
+        json.dump(content, f, indent=2, ensure_ascii=False)
+
+
+OBJECTIVES = {m.key: m() for m in (Accuracy, F1, CAt1, F05u)}
 
 
 @main.command("tune-threshold")
 @click.option("--truth", type=Path, required=True, help="truth.jsonl with 'same' labels.")
-@click.option("--predictions", type=Path, required=True, help="predictions.jsonl of a run on the same pairs.")
-@click.option("--objective", type=click.Choice(["accuracy", "f1", "c@1", "f05u"]), default="accuracy", show_default=True)
+@click.option("--predictions", type=Path, required=True, help="predictions.jsonl written by 'evaluate' for the same pairs.")
+@click.option("--objective", type=click.Choice(list(OBJECTIVES)), default="accuracy", show_default=True)
 def tune_threshold(truth, predictions, objective):
     """Find the score threshold that maximizes OBJECTIVE on labelled pairs (e.g., the training data).
 
@@ -147,12 +204,15 @@ def tune_threshold(truth, predictions, objective):
     labels = {p["id"]: int(bool(p["same"])) for p in load_truth(truth)}
     preds = {p["id"]: p["score"] for p in load_jsonl(predictions, "predictions.jsonl")}
     ids = [i for i in labels if i in preds]
-    y = [labels[i] for i in ids]
+    y = np.array([labels[i] for i in ids], float)
     scores = np.array([preds[i] for i in ids])
     candidates = np.unique(np.concatenate([[0.0], scores]))  # predict same author if score > threshold
-    best = max(candidates, key=lambda t: decision_measures(y, (scores > t).astype(float))[objective])
-    measures = decision_measures(y, (scores > best).astype(float))
-    click.echo(json.dumps({"threshold": float(best), objective: measures[objective], "pairs": len(ids)}, indent=2))
+
+    def value(threshold: float) -> float:
+        return OBJECTIVES[objective].measure(y, (scores > threshold).astype(float))
+
+    best = max(candidates, key=value)
+    click.echo(json.dumps({"threshold": float(best), objective: value(best), "pairs": len(ids)}, indent=2))
 
 
 COMPARE_MEASURES = ("test_overall", "threshold_overall", "auc", "brier", "test_c@1", "test_f05u", "test_f1",
@@ -187,14 +247,14 @@ def _format_value(value) -> str:
 def compare(evaluations, measures, sort_by, output_format):
     """Compare the results of several evaluated runs in one table.
 
-    EVALUATIONS are output directories of 'evaluate' (or the evaluation.json files in them), e.g.
+    EVALUATIONS are output directories of 'evaluate' (or the evaluation.json files in them), e.g.,
     runs/*/evaluation. Only compare runs that were evaluated on the same dataset.
     """
     rows = []
     for path in evaluations:
         file = path / "evaluation.json" if path.is_dir() else path
         if not file.is_file():
-            raise click.UsageError(f"No evaluation.json in {path}; run 'impostors-method evaluate' first.")
+            raise click.UsageError(f"No evaluation.json in {path}; run 'impostor-cli evaluate' first.")
         with open(file) as f:
             rows.append((_run_name(path), json.load(f)))
     measures = list(measures) or list(COMPARE_MEASURES)

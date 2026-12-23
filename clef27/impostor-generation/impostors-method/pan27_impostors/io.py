@@ -1,6 +1,7 @@
 """Reading and writing the task's file formats."""
 import gzip
 import hashlib
+import io
 import json
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Union
@@ -69,11 +70,21 @@ def load_jsonl(path: PathLike, preferred_name: Optional[str] = None) -> List[Dic
 
 
 def write_jsonl(records: Iterable[Dict], file: PathLike) -> None:
+    """Write one JSON object per line; gzip-compressed if ``file`` ends with ``.gz`` (no timestamp in the header)."""
     file = Path(file)
     file.parent.mkdir(parents=True, exist_ok=True)
+    if file.suffix == ".gz":
+        with open(file, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=6, mtime=0) as gz, \
+                io.TextIOWrapper(gz, encoding="utf-8") as f:
+            for record in records:
+                f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        return
     with open(file, "w", encoding="utf-8") as f:
         for record in records:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+IMPOSTORS_FILE = "impostors.jsonl.gz"  # written by ``run``; gzip-compressed because it holds every impostor
 
 
 def write_prototext(measures: Dict[str, float], file: PathLike) -> None:
@@ -87,6 +98,11 @@ def write_prototext(measures: Dict[str, float], file: PathLike) -> None:
 
 def sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def impostor_id(generator: str, generator_args: Dict, text_id: str, position: int, impostor: str) -> str:
+    """Unique per impostor; the impostor alone is not, as it can occur twice in a list or come from several generators."""
+    return sha256(json.dumps([generator, generator_args, text_id, position, impostor], sort_keys=True))[:16]
 
 
 def _normalize_pairs(records: List[Dict], source: str) -> List[Dict]:
@@ -122,10 +138,10 @@ def load_truth(path: PathLike) -> List[Dict]:
     return records
 
 
-def _pairs_next_to(truth_path: PathLike) -> Optional[Path]:
-    """pairs.jsonl (or pairs.jsonl.gz) in the same directory as the truth file (or in the truth directory), if it exists."""
-    truth_path = Path(truth_path)
-    directory = truth_path if truth_path.is_dir() else truth_path.parent
+def find_pairs(path: PathLike) -> Optional[Path]:
+    """pairs.jsonl (or pairs.jsonl.gz) in the directory ``path`` (or next to the file ``path``), if it exists."""
+    path = Path(path)
+    directory = path if path.is_dir() else path.parent
     for name in ("pairs.jsonl", "pairs.jsonl.gz"):
         if (directory / name).is_file():
             return directory / name
@@ -139,11 +155,11 @@ def load_labelled_pairs(truth_path: PathLike, pairs_path: Optional[PathLike] = N
     contain the texts (old format). Both files must contain exactly the same pair ids.
     """
     truth = load_truth(truth_path)
-    pairs_path = pairs_path if pairs_path is not None else _pairs_next_to(truth_path)
+    pairs_path = pairs_path if pairs_path is not None else find_pairs(truth_path)
     if pairs_path is None:
         if all("pair" in p for p in truth):
             return _normalize_pairs(truth, "truth.jsonl")
-        raise ValueError("truth.jsonl contains no texts: pass the inputs with --pairs (pairs.jsonl).")
+        raise ValueError("truth.jsonl contains no texts: pass the texts (pairs.jsonl) as well, e.g., with --pairs.")
 
     pair_records = load_pairs(pairs_path)
     pairs = {p["id"]: p for p in pair_records}
@@ -153,7 +169,7 @@ def load_labelled_pairs(truth_path: PathLike, pairs_path: Optional[PathLike] = N
     if truth_ids != set(pairs):
         missing, extra = sorted(truth_ids - set(pairs)), sorted(set(pairs) - truth_ids)
         raise ValueError(f"pairs.jsonl and truth.jsonl contain different pairs: {len(missing)} only in the truth "
-                         f"(e.g. {missing[:3]}), {len(extra)} only in the pairs (e.g. {extra[:3]}).")
+                         f"(e.g., {missing[:3]}), {len(extra)} only in the pairs (e.g., {extra[:3]}).")
     labelled = []
     for t in truth:
         p = pairs[t["id"]]
@@ -173,11 +189,11 @@ def texts_from_pairs(pairs: List[Dict]) -> Dict[str, str]:
 
 
 def load_impostors(records: List[Dict]) -> Dict[str, List[str]]:
-    """Text id -> impostors from the records of impostors.jsonl (``{"id", "impostors": [str, ...], ...}``)."""
+    """Text id -> impostors from the records of impostors.jsonl (``{"id", "impostors", "impostor_ids", ...}``)."""
     impostors = {}
     for r in records:
-        if "id" not in r or "impostors" not in r:
-            raise ValueError(f"Every line of impostors.jsonl needs 'id' and 'impostors', got {sorted(r.keys())}.")
+        if not {"id", "impostors", "impostor_ids"} <= set(r):
+            raise ValueError(f"Every line of impostors.jsonl needs 'id', 'impostors' and 'impostor_ids', got {sorted(r)}.")
         if not isinstance(r["impostors"], list):
             raise ValueError(f"'impostors' of text {r['id']} must be a list of strings.")
         if r["id"] in impostors:

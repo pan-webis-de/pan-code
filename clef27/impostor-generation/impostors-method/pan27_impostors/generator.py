@@ -1,39 +1,46 @@
-"""The interface between the Impostors Method and an impostor generator.
+"""Base classes for impostor generators, and the rules they enforce.
 
-Participants implement one class:
+Every impostor generation approach extends one of two classes:
+
+===============================  ==========================================================================
+Base class                       The approach sees
+===============================  ==========================================================================
+``ImpostorGenerator``            one text at a time. Never the other text of the pair, never an id or label.
+``CollectionImpostorGenerator``  the same, plus a collection of in-domain texts (``fit``), without any pairing.
+                                 The path to the collection is set with ``IMPOSTOR_COLLECTION``.
+===============================  ==========================================================================
+
+Example::
 
     from pan27_impostors import ImpostorGenerator
 
-    class MyGenerator(ImpostorGenerator):
-        def generate(self, text, n, text_id=None):
+    class MyLLMApproach(ImpostorGenerator):
+        def generate(self, text, n):
             return [...]  # n impostor documents for `text`
 
-The Impostors Method calls ``fit`` once with all texts of the dataset and then the generator on the spot for
-each text it needs impostors for. Each text gets impostors exactly once per run: a text that occurs in several
-pairs is verified with the same impostors in all of them (and has one entry in impostors.jsonl).
+The rules are checked when the class is defined and again when it is loaded (:func:`check_rules`), so a class that
+breaks them cannot be run. 
 """
-import importlib
-import importlib.util
 import inspect
-import sys
-import time
 from abc import ABC, abstractmethod
-from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Tuple, Type, final
 
 import numpy as np
 
 
 class ImpostorGenerationError(RuntimeError):
-    """Raised when a generator cannot be loaded or returns invalid impostors. Generators may raise it too."""
+    """Raised when a generator returns invalid impostors. Generators may raise it if they cannot serve a text."""
+
+
+class RuleViolation(TypeError):
+    """Raised when an approach's class breaks the rules of the task (e.g., asks for more than one text)."""
 
 
 class ImpostorGenerator(ABC):
-    """Base class for impostor generators.
+    """An approach that sees one text at a time, and nothing else.
 
-    Implement ``generate``; ``fit`` and ``describe`` are optional. A subclass without ``generate`` cannot be
-    instantiated (``TypeError``). The Impostors Method calls the generator as ``generator(text, n, text_id)``,
-    which runs ``generate`` and checks its output.
+    Implement ``generate``. Optional: ``__init__`` (load models; every parameter can be set with an
+    environment variable, e.g., ``temperature`` with ``IMPOSTOR_TEMPERATURE``, see settings.py) and ``describe``. Everything marked ``@final`` belongs to the task and cannot be overridden.
 
     :param seed: seed for ``self.rng``; use it for all randomness to keep runs reproducible.
     """
@@ -41,90 +48,82 @@ class ImpostorGenerator(ABC):
     def __init__(self, seed: int = 42):
         self.seed = seed
         self.rng = np.random.default_rng(seed)
-        self.seconds: Dict[str, float] = {}  # generation time per text id, measured in __call__
-        self.fit_seconds: Optional[float] = None  # time of fit, measured by the Impostors Method
-
-    def fit(self, collection: Dict[str, str]) -> None:
-        """Optional. Called once before generation with all texts of the dataset (id -> text).
-
-        Override it if your generator uses in-domain material (e.g., selects impostors from the collection or
-        builds an index). The default does nothing.
-        """
 
     @abstractmethod
-    def generate(self, text: str, n: int, text_id: Optional[str] = None) -> List[str]:
-        """Required. Return exactly ``n`` impostor documents (strings) for ``text``.
+    def generate(self, text: str, n: int) -> List[str]:
+        """Required. Return exactly ``n`` impostor documents for ``text``.
 
-        :param text: the text that needs impostors (and only this text: never look at the other text of a pair)
+        The signature is fixed: there is no parameter for the other text of the pair, a pair id or a text id.
+
+        :param text: the one text that needs impostors
         :param n: number of impostors to return
-        :param text_id: id of the text in the collection passed to ``fit``
         :raises ImpostorGenerationError: if no impostors can be generated for this text
         """
 
     def describe(self) -> Dict:
-        """Optional. Metadata logged next to the impostors in impostors.jsonl (e.g., the model revision)."""
+        """Optional. JSON-serializable metadata logged with the impostors (e.g., the model and its revision)."""
         return {}
 
-    def __call__(self, text: str, n: int, text_id: Optional[str] = None) -> List[str]:
-        """Run ``generate``, measure its time, and check that it returned a list of exactly ``n`` strings."""
-        start = time.perf_counter()
-        impostors = self.generate(text, n, text_id=text_id)
-        self.seconds[text_id] = time.perf_counter() - start
+    # ------------------------------------------------------------------ fixed by the task
+    @final
+    @classmethod
+    def sees(cls) -> str:
+        """What this approach gets to see; follows from the base class and cannot be overridden."""
+        return "one text + collection" if issubclass(cls, CollectionImpostorGenerator) else "one text"
+
+    @final
+    def __call__(self, text: str, n: int) -> List[str]:
+        """Run ``generate`` on one text and check that it returned exactly ``n`` strings."""
+        impostors = self.generate(text, n)
         name = type(self).__name__
         if not isinstance(impostors, (list, tuple)) or not all(isinstance(i, str) for i in impostors):
-            raise ImpostorGenerationError(f"{name}.generate must return a list of strings (text {text_id}).")
+            raise ImpostorGenerationError(f"{name}.generate must return a list of strings.")
         if len(impostors) != n:
-            raise ImpostorGenerationError(f"{name}.generate returned {len(impostors)} impostors instead of {n} (text {text_id}).")
+            raise ImpostorGenerationError(f"{name}.generate returned {len(impostors)} impostors instead of {n}.")
         return list(impostors)
 
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if "CollectionImpostorGenerator" in globals():  # not yet while this module defines that class itself
+            check_rules(cls)
 
-class PrecomputedImpostors(ImpostorGenerator):
-    """Replays the impostors logged in a run's impostors.jsonl (organizers only).
 
-    On TIRA, the participant's generator produces the impostors in the participant's container. The scores are
-    then computed in a separate evaluator container without the participant's code or model: this class feeds the
-    logged impostors into the official Impostors Method there, so that only the impostors influence the scores.
+class CollectionImpostorGenerator(ImpostorGenerator):
+    """An approach that additionally sees a collection of in-domain texts, but nothing about pairs.
+
+    Extend this class only if you need in-domain material, e.g., to select impostors from it. The framework reads the
+    collection from the path in the environment variable ``IMPOSTOR_COLLECTION`` and passes it to ``fit``.
     """
 
-    def __init__(self, impostors: Dict[str, List[str]]):
-        super().__init__()
-        self.impostors = impostors
+    @abstractmethod
+    def fit(self, collection: Tuple[str, ...]) -> None:
+        """Required. Called once, before ``generate``.
 
-    def generate(self, text: str, n: int, text_id: Optional[str] = None) -> List[str]:
-        if text_id not in self.impostors:
-            raise ImpostorGenerationError(f"No impostors logged for text {text_id}.")
-        return self.impostors[text_id]
+        :param collection: distinct in-domain texts, without ids and in an order that is unrelated to any pairs. It
+            may contain the texts later passed to ``generate`` (if ``IMPOSTOR_COLLECTION`` is the dataset itself), and
+            then also their unknown partners.
+        """
 
 
-def load_generator(spec: str, **kwargs) -> ImpostorGenerator:
-    """Instantiate a generator from ``path/to/file.py[:ClassName]`` or ``package.module[:ClassName]``.
+_FINAL = ("__call__", "sees")
 
-    Without ``:ClassName``, the file or module must define exactly one ImpostorGenerator subclass. ``kwargs``
-    are passed to the constructor. ``impostors-method run --generator ... --generator-args '{...}'`` calls this
-    function, so you only need it to use a generator from Python::
 
-        generator = load_generator("baseline-random-words/generator.py")
-        generator = load_generator("baseline-in-domain/generator.py:InDomainImpostorGenerator", seed=1)
-        impostors = generator("Some text ...", n=25)
-    """
-    target, _, class_name = spec.partition(":")
-    if target.endswith(".py"):
-        path = Path(target).resolve()
-        sys.path.insert(0, str(path.parent))  # allow imports of helper files next to the generator
-        module_spec = importlib.util.spec_from_file_location(path.stem, path)
-        if module_spec is None or module_spec.loader is None:
-            raise ImportError(f"Cannot load module from {path}")
-        module = sys.modules[path.stem] = importlib.util.module_from_spec(module_spec)
-        module_spec.loader.exec_module(module)
-    else:
-        module = importlib.import_module(target)
+def check_rules(cls: Type[ImpostorGenerator]) -> None:
+    """Raise :class:`RuleViolation` if ``cls`` breaks a rule that the base classes state."""
+    name = cls.__name__
+    for method in _FINAL:
+        if inspect.getattr_static(cls, method) is not inspect.getattr_static(ImpostorGenerator, method):
+            raise RuleViolation(f"{name} overrides {method}, which is fixed by the task.")
 
-    classes = [c for _, c in inspect.getmembers(module, inspect.isclass)
-               if issubclass(c, ImpostorGenerator) and c.__module__ == module.__name__]
-    if class_name:
-        classes = [c for c in classes if c.__name__ == class_name]
-    if len(classes) != 1:
-        raise ImpostorGenerationError(
-            f"Expected one ImpostorGenerator subclass{' called ' + class_name if class_name else ''} in {target}, "
-            f"found {[c.__name__ for c in classes]}.")
-    return classes[0](**kwargs)
+    parameters = list(inspect.signature(cls.generate).parameters.values())[1:]  # without self
+    if [p.name for p in parameters] != ["text", "n"] or any(p.kind is not p.POSITIONAL_OR_KEYWORD for p in parameters):
+        raise RuleViolation(f"{name}.generate must have the signature generate(self, text, n): an approach sees only "
+                            f"one text. Found generate{inspect.signature(cls.generate)}.")
+
+    if hasattr(cls, "fit") and not issubclass(cls, CollectionImpostorGenerator):
+        raise RuleViolation(f"{name} defines fit but extends ImpostorGenerator, which sees only one text. Extend "
+                            f"CollectionImpostorGenerator to declare that your approach uses a collection of texts.")
+
+    if "collection" in inspect.signature(cls).parameters:
+        raise RuleViolation(f"{name}: a constructor parameter 'collection' is reserved. Extend CollectionImpostorGenerator; "
+                            f"the framework reads the collection and passes it to fit.")

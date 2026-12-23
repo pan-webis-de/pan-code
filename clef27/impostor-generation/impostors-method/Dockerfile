@@ -1,4 +1,4 @@
-# Base image for submissions and TIRA evaluator: the Impostors Method + the spot-check dataset.
+# Base image for submissions and TIRA evaluator: impostor-cli (base classes, runner, evaluator) + the spot-check dataset.
 # Build and push it with ./impostors-method/build-docker.sh (tags it with the version from pyproject.toml).
 FROM python:3.12-slim
 
@@ -16,4 +16,4 @@ RUN pip3 install --no-cache-dir /opt/impostors-method
 COPY spot-check-dataset/pairs.jsonl spot-check-dataset/truth.jsonl /spot-check-dataset/
 
 # TIRA evaluator command:
-# impostors-method evaluate --pairs $inputDataset/pairs.jsonl --truth $inputDataset/truth.jsonl --run $inputRun --output-directory $outputDir --jobs 0
+# impostor-cli evaluate $inputDataset $outputDir --impostors $inputRun --group-by all --jobs 0

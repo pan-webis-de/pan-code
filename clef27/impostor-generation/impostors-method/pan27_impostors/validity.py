@@ -11,7 +11,7 @@ Near-copies carry no information: an impostor that copies the text it was genera
 of the pair, would decide the outcome by itself instead of acting as a plausible alternative author.
 """
 import re
-from collections import Counter
+from collections import defaultdict
 from typing import Dict, List, Sequence, Set, Tuple
 
 _WORD_RE = re.compile(r"[a-z0-9']+")
@@ -31,19 +31,19 @@ def containment(impostor_shingles: Set, reference_shingles: Set) -> float:
 
 def filter_impostors(
     impostors: Sequence[str], pair_texts: Sequence[str], max_containment: float = 0.5, shingle_size: int = 5
-) -> Tuple[List[str], Dict[str, int]]:
-    """Apply the validity rules; return the kept impostors and the number dropped per reason."""
+) -> Tuple[List[int], Dict[str, List[int]]]:
+    """Apply the validity rules; return the positions of the kept impostors and of those dropped per reason."""
     references = [word_shingles(t, shingle_size) for t in pair_texts]
-    kept, dropped, seen = [], Counter(), set()
-    for imp in impostors:
+    kept, dropped, seen = [], defaultdict(list), set()
+    for position, imp in enumerate(impostors):
         key = " ".join(imp.lower().split())
         if not key:
-            dropped["empty"] += 1
+            dropped["empty"].append(position)
         elif key in seen:
-            dropped["duplicate"] += 1
+            dropped["duplicate"].append(position)
         elif any(containment(word_shingles(imp, shingle_size), ref) > max_containment for ref in references):
-            dropped["near_copy_of_pair_text"] += 1
+            dropped["near_copy_of_pair_text"].append(position)
         else:
-            kept.append(imp)
+            kept.append(position)
         seen.add(key)
     return kept, dict(dropped)

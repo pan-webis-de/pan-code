@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pan27-impostors-method"
-version = "0.3.1"
-description = "Reference Impostors Method and evaluator for the PAN'27 Impostor Generation task."
+version = "0.4.0"
+description = "Base classes, command line interface and evaluator for the PAN'27 Impostor Generation task."
 authors = [{ name = "Klara M. Gutekunst", email = "klara.gutekunst@uni-kassel.de" }]
 license = "MIT"
 license-files = ["LICENSE"]
@@ -18,12 +18,31 @@ dependencies = [
     "scikit-learn>=1.3",
 ]
 
+[project.optional-dependencies]
+test = ["pytest"]
+
 [project.urls]
 repository = "https://github.com/pan-webis-de/pan-code/tree/master/clef27/impostor-generation"
 homepage = "https://pan.webis.de/clef27/pan27-web/impostor-generation.html"
 
 [project.scripts]
-impostors-method = "pan27_impostors.cli:main"
+impostor-cli = "pan27_impostors.cli:main"
+
+# Approaches register in the same way under "pan27_impostors.approaches", see ../baseline-random-words/pyproject.toml.
+[project.entry-points."pan27_impostors.methods"]
+ImpostorsMethod = "pan27_impostors.method:ImpostorsMethod"
+
+[project.entry-points."pan27_impostors.metrics"]
+AUC = "pan27_impostors.metrics:AUC"
+Accuracy = "pan27_impostors.metrics:Accuracy"
+Brier = "pan27_impostors.metrics:Brier"
+CAt1 = "pan27_impostors.metrics:CAt1"
+Coverage = "pan27_impostors.metrics:Coverage"
+F05u = "pan27_impostors.metrics:F05u"
+F1 = "pan27_impostors.metrics:F1"
+Overall = "pan27_impostors.metrics:Overall"
+Precision = "pan27_impostors.metrics:Precision"
+Recall = "pan27_impostors.metrics:Recall"
 
 [tool.setuptools.packages.find]
 include = ["pan27_impostors*"]

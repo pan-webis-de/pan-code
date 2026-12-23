@@ -15,10 +15,10 @@ tira_configs:
   default_upload_name: "spot_check"
   baseline:
     link: https://github.com/pan-webis-de/pan-code/tree/master/clef27/impostor-generation/baseline-random-words
-    command: impostors-method run --generator /generator.py --input $inputDataset/pairs.jsonl --output-directory $outputDir --jobs 0
+    command: impostor-cli run RandomWordsImpostorGenerator $inputDataset $outputDir
     format:
       name: ["*.jsonl"]
-      config: {"required_fields":["id"],"minimum_lines":3}
+      config: {"required_fields":["id","impostors"],"minimum_lines":3}
   input_format:
     name: "*.jsonl"
     config: {"required_fields":["id","text_ids","pair"],"minimum_lines":3,"max_size_mb":150}
@@ -26,15 +26,15 @@ tira_configs:
     name: "*.jsonl"
     config: {"required_fields":["id","same"],"minimum_lines":3}
   evaluator:
-    image: ghcr.io/pan-webis-de/pan27-impostors-method:0.3.1
-    command: impostors-method evaluate --pairs $inputDataset/pairs.jsonl --truth $inputDataset/truth.jsonl --run $inputRun --output-directory $outputDir --jobs 0 --group-by all
+    image: ghcr.io/pan-webis-de/pan27-impostors-method:0.4.0
+    command: impostor-cli evaluate $inputDataset $outputDir --impostors $inputRun --group-by all --jobs 0
 ---
 
 # Impostor Generation 2027: Spot Check Dataset
 
 This dataset is intended to spot check submissions for the Impostor Generation task at [PAN 2027](https://pan.webis.de/clef27/pan27-web/impostor-generation.html).
 It is **tiny** (20 pairs, 40 texts): before [TIRA](https://www.tira.io) accepts a code submission, it runs the software on this dataset to make sure that it builds,
-runs without internet access, and writes its outputs in the expected format. The scores on this dataset are not meaningful.
+runs, and writes its outputs in the expected format. The scores on this dataset are not meaningful.
 
 Upload this to TIRA via (remove the `--dry-run` argument after a first test):
 
