@@ -36,7 +36,7 @@ baseline-random-words/
 
 4. Add your dependencies to `requirements.txt` and change the file name in the `Dockerfile`. It builds on the base
    image `ghcr.io/pan-webis-de/pan27-impostors-method:<version>`, which contains `impostor-cli` and the spot-check data
-   at `/spot-check-dataset`. For a GPU image, see `baseline-llm-paraphrase/Dockerfile`.
+   at `/spot-check-dataset`. For a GPU image, see `baseline-llm-huggingface/Dockerfile`.
 5. Run `pip install -e .` in your directory, and your approach runs: `impostor-cli run MyLLMApproach INPUT OUTPUT`.
 
 Keep this format: it lets us install all submissions side by side and publish them as one library.

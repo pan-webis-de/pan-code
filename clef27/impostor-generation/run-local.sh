@@ -11,7 +11,7 @@
 #
 # Examples (from clef27/impostor-generation):
 #   ./run-local.sh                                  # random-words baseline on the spot-check dataset
-#   ./run-local.sh OneStepImpostorGenerator           # -> runs/OneStepImpostorGenerator/{run,evaluation}
+#   ./run-local.sh LLMApiImpostorGenerator          # needs OPENAI_API_KEY -> runs/LLMApiImpostorGenerator/{run,evaluation}
 #   IMPOSTOR_COLLECTION=spot-check-dataset ./run-local.sh InDomainImpostorGenerator
 #   ./run-local.sh MyLLMApproach path/to/train runs/my-llm-approach-train
 set -euo pipefail

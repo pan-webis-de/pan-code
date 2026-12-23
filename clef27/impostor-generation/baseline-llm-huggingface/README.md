@@ -1,10 +1,9 @@
 # Hugging Face LLM Baseline for PAN'27 Impostor Generation
 
 `HuggingFaceImpostorGenerator` paraphrases every text _n_ times with a Hugging Face chat model that runs on your own machine
-(default [`Qwen/Qwen2.5-1.5B-Instruct`](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)), with the prompt of
-`../baseline-llm-paraphrase`. In contrast to that baseline, the model runs in a local server (`transformers serve`, vLLM), so
-models can be exchanged without changing code. No text leaves your machine and no API key is needed. For hosted models, see
-`../baseline-llm-api`.
+(default [`Qwen/Qwen2.5-1.5B-Instruct`](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)), with the same prompt
+as `../baseline-llm-api`. The model runs in a local server (`transformers serve`, vLLM), so models can be exchanged without changing
+code. No text leaves your machine and no API key is needed. For hosted models, see `../baseline-llm-api`.
 
 Requests go through [minima-llm](https://github.com/trec-auto-judge/minima-llm) (Laura Dietz), which caches answers, limits
 the request rate, and retries failed requests with backoff.
@@ -46,7 +45,7 @@ with `"chat_template_kwargs": {"enable_thinking": false}` in `IMPOSTOR_EXTRA_BOD
   in seconds). Lower `IMPOSTOR_CONCURRENCY` or `IMPOSTOR_RPM` (requests per minute, 0: no limit) if the endpoint is
   overloaded.
 - If a request still fails, the run stops. **Run the same command again to continue**: all answers so far are in the cache
-  (`IMPOSTOR_CACHE_DIR`, default `~/.cache/pan27-llm-endpoint`).
+  (`IMPOSTOR_CACHE_DIR` or `CACHE_DIR`, default `~/.cache/pan27-llm-endpoint`).
 - Every impostor has its own `seed`, derived from `IMPOSTOR_SEED`, so a rerun returns the same impostors from the cache
   without any requests. The cache does not distinguish endpoints: use another `IMPOSTOR_CACHE_DIR` to compare the same model
   id on two servers.

@@ -26,13 +26,12 @@ from minima_llm import MinimaLlmConfig, MinimaLlmFailure, MinimaLlmRequest, Open
 
 from pan27_impostors import ImpostorGenerationError, ImpostorGenerator
 
-# Keep in sync with ../baseline-llm-paraphrase/one_step_impostor_generator.py
 SYSTEM = "You are a text editor. You only output the rewritten text. No explanations, no extra words. Write in English."
 PROMPT = (
     "Rewrite the following text in your own words. Keep its content and length, "
     "but change the wording and sentence structure. Output only the rewritten text.\n\n{text}"
 )
-CACHE_DIR = "~/.cache/pan27-llm-endpoint"
+CACHE_DIR = os.environ.get("CACHE_DIR") or "~/.cache/pan27-llm-endpoint"  # default of IMPOSTOR_CACHE_DIR
 
 SEEDS_PER_RUN = 100_000  # distance between the seeds of two runs, so that IMPOSTOR_SEED=42 and 43 share no samples
 _THINKING_RE = re.compile(r"<think>.*?(?:</think>|\Z)", re.DOTALL)

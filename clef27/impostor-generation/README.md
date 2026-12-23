@@ -60,8 +60,7 @@ pairs.jsonl ──► single texts ──► your approach ──► impostors �
 | `baseline-random-words/` | Lower-bound baseline: random English words. **Minimal example for your submission.** |
 | `baseline-in-domain/` | In-domain impostors: most similar other texts of the dataset ([Koppel & Winter, 2014](https://asistdl.onlinelibrary.wiley.com/doi/pdf/10.1002/asi.22954)) |
 | `baseline-retrieval-based/` | Retrieved impostors: search (default BM25) with medium-frequency words in [ChatNoir](https://www.chatnoir.eu) (default: [MS MARCO](https://microsoft.github.io/msmarco/) documents; needs an API key and internet access, so it cannot run on TIRA; [Koppel & Winter, 2014](https://asistdl.onlinelibrary.wiley.com/doi/pdf/10.1002/asi.22954)) |
-| `baseline-llm-paraphrase/` | LLM paraphrases of the text as impostors ([Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct), GPU) |
-| `baseline-llm-huggingface/` | The same paraphrases from any Hugging Face chat model that you serve yourself (`transformers serve`, vLLM; GPU) |
+| `baseline-llm-huggingface/` | LLM paraphrases of the text as impostors, from any Hugging Face chat model that you serve yourself (`transformers serve`, vLLM; default: [Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct); GPU) |
 | `baseline-llm-api/` | The same paraphrases, prompted from a hosted LLM through an OpenAI-compatible API (default: OpenAI; needs an API key and internet access, so it cannot run on TIRA) |
 | `spot-check-dataset/` | Tiny public-domain dataset that TIRA uses to check that submissions run |
 | `SUBMISSION.md` | How to build, run, evaluate and submit your own approach |

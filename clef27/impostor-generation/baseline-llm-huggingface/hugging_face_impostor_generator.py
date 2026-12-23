@@ -1,7 +1,7 @@
 """LLM paraphrase baseline for any Hugging Face chat model that you run yourself.
 
-The model is served locally with ``transformers serve`` (see serve-and-run.sh) or vLLM. The prompt is the one of
-``../baseline-llm-paraphrase``. For a hosted API, see ``../baseline-llm-api``.
+The model is served locally with ``transformers serve`` (see serve-and-run.sh) or vLLM. The prompt is the same as
+in ``../baseline-llm-api``, the baseline for hosted APIs.
 """
 from typing import Any, Dict, Optional
 
