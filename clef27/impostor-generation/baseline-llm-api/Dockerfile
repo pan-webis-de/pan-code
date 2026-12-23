@@ -1,7 +1,7 @@
 # Needs access to the LLM API during the run. To run it locally:
-# docker run --rm -e OPENAI_API_KEY -e IMPOSTOR_CACHE_DIR=/runs/cache -v "$PWD/runs:/runs" <image> \
+# docker run --rm -e OPENAI_API_KEY -e CACHE_DIR=/runs/cache -v "$PWD/runs:/runs" <image> \
 #     impostor-cli run LLMApiImpostorGenerator /spot-check-dataset /runs/llm-api/run
-# For another API, pass -e IMPOSTOR_BASE_URL -e IMPOSTOR_MODEL -e IMPOSTOR_API_KEY instead of OPENAI_API_KEY.
+# For another API, also pass -e OPENAI_BASE_URL -e OPENAI_MODEL.
 # The base image contains impostor-cli and /spot-check-dataset.
 FROM ghcr.io/pan-webis-de/pan27-impostors-method:0.4.0
 

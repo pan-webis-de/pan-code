@@ -33,9 +33,10 @@ export IMPOSTOR_EXTRA_BODY='{"generation_config": "{\"do_sample\": true}"}'   # 
 returns _n_ identical texts; the setting above enables it (`serve-and-run.sh` sets it for you). The baseline stops with an
 error if all answers are identical.
 
-**Another model**: set `IMPOSTOR_MODEL=<hf model id>` (and serve that model).
-**Another server**: set `IMPOSTOR_BASE_URL`, e.g., for vLLM (`vllm serve <hf model id>`) on another port. Requests go to
-`<IMPOSTOR_BASE_URL>/chat/completions`.
+**Another model**: set `OPENAI_MODEL=<hf model id>` (and serve that model).
+**Another server**: set `OPENAI_BASE_URL`, e.g., for vLLM (`vllm serve <hf model id>`) on another port. Requests go to
+`<OPENAI_BASE_URL>/chat/completions`. If `OPENAI_BASE_URL` is still set to a hosted API, the texts are sent there: `unset` it
+before you use `../run-local.sh` (`serve-and-run.sh` always uses its own local server).
 **Reasoning models**: `<think>` blocks are removed, but count towards the token limit. Turn reasoning off, e.g., for Qwen3
 with `"chat_template_kwargs": {"enable_thinking": false}` in `IMPOSTOR_EXTRA_BODY`, or raise `IMPOSTOR_MAX_TOKENS`.
 
@@ -45,14 +46,14 @@ with `"chat_template_kwargs": {"enable_thinking": false}` in `IMPOSTOR_EXTRA_BOD
   in seconds). Lower `IMPOSTOR_CONCURRENCY` or `IMPOSTOR_RPM` (requests per minute, 0: no limit) if the endpoint is
   overloaded.
 - If a request still fails, the run stops. **Run the same command again to continue**: all answers so far are in the cache
-  (`IMPOSTOR_CACHE_DIR` or `CACHE_DIR`, default `~/.cache/pan27-llm-endpoint`).
+  (`CACHE_DIR`, default `~/.cache/pan27-llm-endpoint`).
 - Every impostor has its own `seed`, derived from `IMPOSTOR_SEED`, so a rerun returns the same impostors from the cache
-  without any requests. The cache does not distinguish endpoints: use another `IMPOSTOR_CACHE_DIR` to compare the same model
+  without any requests. The cache does not distinguish endpoints: use another `CACHE_DIR` to compare the same model
   id on two servers.
 - `config.json` logs `llm_calls` and `cache_hits`. With cache hits, the logged time per text is not the time that the
   model needed.
 
-`impostor-cli list` shows all settings.
+`impostor-cli list` shows all other settings (`IMPOSTOR_*`).
 
 ## Submit to TIRA (TODO)
 
@@ -67,4 +68,4 @@ tira-cli code-submission --dry-run \
     --command 'serve-and-run.sh $inputDataset $outputDir'
 ```
 
-For another model, change `--mount-hf-model` and put `IMPOSTOR_MODEL=<hf model id>` in front of the command.
+For another model, change `--mount-hf-model` and put `OPENAI_MODEL=<hf model id>` in front of the command.

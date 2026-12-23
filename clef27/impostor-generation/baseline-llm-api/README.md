@@ -23,41 +23,38 @@ export OPENAI_API_KEY=...
 ../run-local.sh LLMApiImpostorGenerator
 ```
 
-**Another API**, e.g., the one of Webis: set its URL, model and key. Requests go to `<IMPOSTOR_BASE_URL>/chat/completions`,
+**Another API**, e.g., the one of Webis: set its URL, model and key. Requests go to `<OPENAI_BASE_URL>/chat/completions`,
 so include `/v1` only if the API has it.
 
 ```
-export IMPOSTOR_BASE_URL=https://llm.web.webis.de/api
-export IMPOSTOR_API_KEY=...
-export IMPOSTOR_MODEL=<model id>
+export OPENAI_BASE_URL=https://llm.web.webis.de/api
+export OPENAI_API_KEY=...
+export OPENAI_MODEL=<model id>
 ../run-local.sh LLMApiImpostorGenerator
 ```
 
-The variables of minima-llm work as well, e.g., if they are already set for other software. `IMPOSTOR_*` takes precedence:
+The API is set with the variables of minima-llm:
 
-| Variable | Fallback | Default |
-|---|---|---|
-| `IMPOSTOR_BASE_URL` | `OPENAI_BASE_URL` | `https://api.openai.com/v1` |
-| `IMPOSTOR_MODEL` | `OPENAI_MODEL` | `gpt-5.4-nano-2026-03-17` |
-| `IMPOSTOR_API_KEY` | `OPENAI_API_KEY` | none (required) |
-| `IMPOSTOR_CACHE_DIR` | `CACHE_DIR` | `~/.cache/pan27-llm-endpoint` |
+| Variable | Default |
+|---|---|
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` |
+| `OPENAI_MODEL` | `gpt-5.4-nano-2026-03-17` |
+| `OPENAI_API_KEY` | none (required) |
+| `CACHE_DIR` | `~/.cache/pan27-llm-endpoint` |
 
-`OPENAI_API_KEY` is only sent to `OPENAI_BASE_URL` (or to OpenAI if that is not set). If `IMPOSTOR_BASE_URL` is another API,
-set `IMPOSTOR_API_KEY`, too.
-
-`IMPOSTOR_REASONING_EFFORT` (e.g., `none`, `low`) sets how much the model reasons;
-by default, the model decides. OpenAI's reasoning models only accept the temperature 1, which is the default. Further fields
-of the request go into `IMPOSTOR_EXTRA_BODY`, e.g., `'{"top_p": 0.95}'`.
+All other settings are `IMPOSTOR_*` variables, see `impostor-cli list`. `IMPOSTOR_REASONING_EFFORT` (e.g.,
+`none`, `low`) sets how much the model reasons; by default, the model decides. OpenAI's reasoning models only accept the
+temperature 1, which is the default. Further fields of the request go into `IMPOSTOR_EXTRA_BODY`, e.g., `'{"top_p": 0.95}'`.
 
 ## Docker
 
 ```
 docker build -t pan27-llm-api .
-docker run --rm -e OPENAI_API_KEY -e IMPOSTOR_CACHE_DIR=/runs/cache -v "$PWD/runs:/runs" pan27-llm-api \
+docker run --rm -e OPENAI_API_KEY -e CACHE_DIR=/runs/cache -v "$PWD/runs:/runs" pan27-llm-api \
     impostor-cli run LLMApiImpostorGenerator /spot-check-dataset /runs/llm-api/run
 ```
 
-For another API, pass `-e IMPOSTOR_BASE_URL -e IMPOSTOR_MODEL -e IMPOSTOR_API_KEY` instead of `-e OPENAI_API_KEY`. Keep the
+For another API, also pass `-e OPENAI_BASE_URL -e OPENAI_MODEL`. Keep the
 cache in the mounted directory, as above: otherwise it is deleted with the container, and a rerun pays for all requests again.
 Do not put the key into the `Dockerfile`, because it would stay in the image.
 
@@ -67,11 +64,9 @@ Do not put the key into the `Dockerfile`, because it would stay in the image.
   in seconds). Lower `IMPOSTOR_CONCURRENCY` or `IMPOSTOR_RPM` (requests per minute, 0: no limit) if the endpoint is
   overloaded.
 - If a request still fails, the run stops. **Run the same command again to continue**: all answers so far are in the cache
-  (`IMPOSTOR_CACHE_DIR` or `CACHE_DIR`, default `~/.cache/pan27-llm-endpoint`).
+  (`CACHE_DIR`, default `~/.cache/pan27-llm-endpoint`).
 - Every impostor has its own `seed`, derived from `IMPOSTOR_SEED`, so a rerun returns the same impostors from the cache
-  without any requests. The cache does not distinguish endpoints: use another `IMPOSTOR_CACHE_DIR` to compare the same model
+  without any requests. The cache does not distinguish endpoints: use another `CACHE_DIR` to compare the same model
   id on two servers.
 - `config.json` logs `llm_calls` and `cache_hits`. With cache hits, the logged time per text is not the time that the
   model needed.
-
-`impostor-cli list` shows all settings.

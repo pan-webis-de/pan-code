@@ -31,7 +31,7 @@ PROMPT = (
     "Rewrite the following text in your own words. Keep its content and length, "
     "but change the wording and sentence structure. Output only the rewritten text.\n\n{text}"
 )
-CACHE_DIR = os.environ.get("CACHE_DIR") or "~/.cache/pan27-llm-endpoint"  # default of IMPOSTOR_CACHE_DIR
+DEFAULT_CACHE_DIR = "~/.cache/pan27-llm-endpoint"
 
 SEEDS_PER_RUN = 100_000  # distance between the seeds of two runs, so that IMPOSTOR_SEED=42 and 43 share no samples
 _THINKING_RE = re.compile(r"<think>.*?(?:</think>|\Z)", re.DOTALL)
@@ -56,11 +56,19 @@ def _answer(raw: Dict[str, Any]) -> str:
     return _THINKING_RE.sub("", text).strip()
 
 
+def _env(variable: str, default: Optional[str] = None) -> Optional[str]:
+    return os.environ.get(variable) or default  # like minima-llm, an empty variable is not set
+
+
 class SamplingClient:
-    def __init__(self, base_url: str, model: str, api_key: Optional[str], cache_dir: str, timeout: float,
-                 max_attempts: int, concurrency: int, rpm: int):
+    """The model is set with the environment variables of minima-llm: OPENAI_BASE_URL, OPENAI_MODEL, OPENAI_API_KEY and
+    CACHE_DIR."""
+
+    def __init__(self, default_base_url: str, default_model: str, timeout: float, max_attempts: int, concurrency: int,
+                 rpm: int):
         self.backend = _Backend(MinimaLlmConfig(
-            base_url=base_url, model=model, api_key=api_key, cache_dir=os.path.expanduser(cache_dir),
+            base_url=_env("OPENAI_BASE_URL", default_base_url), model=_env("OPENAI_MODEL", default_model),
+            api_key=_env("OPENAI_API_KEY"), cache_dir=os.path.expanduser(_env("CACHE_DIR", DEFAULT_CACHE_DIR)),
             timeout_s=timeout, max_attempts=max_attempts, max_outstanding=concurrency, rpm=rpm))
 
     def sample(self, messages: List[Dict[str, str]], n: int, seed: int, temperature: float,
