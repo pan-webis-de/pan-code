@@ -3,3 +3,4 @@ baseline-retrieval-based/index/
 baseline-retrieval-based/msmarco-1gb.jsonl
 dataset-construction/
 *.jsonl
+clef27/impostor-generation/cli_commands.txt
