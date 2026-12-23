@@ -131,3 +131,4 @@ dmypy.json
 *.prototext
 .DS_Store
 .idea/
+clef27/impostor-generation/cli_commands.txt
